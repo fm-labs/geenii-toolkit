@@ -1,0 +1,17 @@
+# Build happens inside the image; keep host artifacts and editor state out of the context.
+.git
+.github
+.idea
+.DS_Store
+target
+dist
+node_modules
+out
+*.tmp
+docs
+examples
+tests
+SUMMARY.md
+README.md
+Dockerfile
+.dockerignore
