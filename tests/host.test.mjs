@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Toolkit } from "../apps/demo/sdk.js";
-import { MODULES, moduleURL, validateOperation } from "../apps/demo/catalog.js";
+import { Toolkit } from "../apps/sdk/sdk.js";
+import { MODULES, moduleURL, validateOperation } from "../apps/sdk/catalog.js";
 
 // Test double verifies message routing, lazy creation and failure handling ONLY.
 // Real component output is covered by components.test.mjs after building.

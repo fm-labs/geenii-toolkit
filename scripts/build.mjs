@@ -3,7 +3,7 @@ import { mkdirSync, cpSync, rmSync, existsSync, readFileSync, writeFileSync, rea
 import { createHash } from "node:crypto";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { MODULES } from "../apps/demo/catalog.js";
+import { MODULES } from "../apps/sdk/catalog.js";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 process.chdir(root);
@@ -37,8 +37,12 @@ try {
   const jco = process.platform === "win32" ? "jco.cmd" : "jco";
   const jcoOpts = { shell: process.platform === "win32" };
   command(jco, ["--version"], jcoOpts);
+  // Refresh the static shell (launcher, microapps, sdk, shared) but keep built modules.
   mkdirSync("dist/web", { recursive: true });
-  cpSync("apps/demo", "dist/web", { recursive: true });
+  for (const entry of readdirSync("dist/web")) {
+    if (entry !== "modules") rmSync(join("dist/web", entry), { recursive: true, force: true });
+  }
+  cpSync("apps", "dist/web", { recursive: true });
   // Keep the Cargo target location deterministic.
   process.env.CARGO_TARGET_DIR = join(root, "target");
   for (const name of names) {
@@ -97,7 +101,7 @@ try {
   mkdirSync("dist/web/modules", { recursive: true });
   writeFileSync("dist/manifest.json", JSON.stringify({ schema: 1, modules }, null, 2) + "\n");
   writeFileSync("dist/web/modules/manifest.json", JSON.stringify({ schema: 1, modules: browserModules }, null, 2) + "\n");
-  console.log("Done. npm run dev serves dist/web; cargo run -p toolkit-cli -- --help runs the CLI.");
+  console.log("Done. npm run dev serves the microapps from dist/web; cargo run -p toolkit-cli -- --help runs the CLI.");
 } catch (error) {
   console.error("Build failed: " + error.message);
   process.exitCode = 1;

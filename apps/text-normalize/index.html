@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Normalize text · Fieldkit</title>
+  <link rel="stylesheet" href="../shared/style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="../"><span class="mark" aria-hidden="true">F<span>.</span></span><span><strong>fieldkit</strong><small>WASM toolkit</small></span></a>
+    <nav class="topbar-nav" aria-label="Fieldkit"><a class="back" href="../">← All tools</a><span class="connection"><span class="local-dot"></span> On-device</span></nav>
+  </header>
+  <main class="content">
+    <section class="panel" aria-labelledby="title">
+      <div class="panel-head"><div><p class="eyebrow">TEXT · NORMALIZE</p><h1 id="title">Normalize Unicode.</h1><p>Canonical (NFC) or compatibility (NFKC) composition, so equivalent text compares equal.</p></div><span class="module-state" id="module-state">Not loaded</span></div>
+      <div class="work-grid">
+        <div class="card">
+          <div class="card-head"><h2>Input</h2><button class="link-button" id="sample" type="button">Load sample</button></div>
+          <form id="tool-form">
+            <label for="text-input">Text</label>
+            <textarea id="text-input" rows="10" placeholder="Paste text here…">Ｆｉｅｌｄｋｉｔ ① — the ﬁle is café (cafe&#x301;).</textarea>
+            <div class="form-row"><div><label for="normal-form">Form</label><select id="normal-form"><option value="nfc">NFC — canonical</option><option value="nfkc">NFKC — compatibility</option></select></div></div>
+            <div class="actions"><button type="submit" class="primary">Normalize text <span aria-hidden="true">→</span></button><button type="button" class="cancel" id="cancel" hidden>Cancel</button></div>
+            <p class="hint">UTF-8 input and output · up to 4 MiB. NFKC may change characters such as full-width letters and ligatures.</p>
+          </form>
+        </div>
+        <div class="card result-card">
+          <div class="card-head"><h2>Normalized text</h2><button class="link-button" id="copy" type="button" hidden>Copy text</button></div>
+          <div id="result" class="results" aria-live="polite"><div class="empty"><span class="empty-icon">é</span><strong>Ready to normalize</strong><p>Choose a form and run the tool.</p></div></div>
+        </div>
+      </div>
+    </section>
+    <footer>Fieldkit <span>text@0.1.0</span> <span>•</span> Rust + WebAssembly <span>•</span> No uploads</footer>
+  </main>
+</body>
+</html>

@@ -1,4 +1,5 @@
 // Reusable browser adapter. No module is loaded until run() is called.
+// Default layout: <root>/sdk/sdk.js next to <root>/modules/<module>/<version>/.
 import { moduleInfo, validateOperation } from "./catalog.js";
 const defaultWorker = () => new Worker(new URL("./module-worker.js", import.meta.url), { type: "module" });
 
@@ -6,7 +7,7 @@ export class Toolkit {
   #workers = new Map();
   #nextId = 0;
   constructor({
-    baseUrl = new URL("./modules/", import.meta.url),
+    baseUrl = new URL("../modules/", import.meta.url),
     timeoutMs = 60_000,
     workerFactory = defaultWorker,
     onStatus = () => {},

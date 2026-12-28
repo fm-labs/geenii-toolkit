@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Fieldkit — Local file tools</title>
+  <link rel="stylesheet" href="./shared/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./"><span class="mark" aria-hidden="true">F<span>.</span></span><span><strong>fieldkit</strong><small>WASM toolkit</small></span></a>
+    <span class="connection"><span class="local-dot"></span> On-device</span>
+  </header>
+  <main class="content">
+    <div class="panel-head"><div><p class="eyebrow">TOOLS</p><h1>Local file tools.</h1><p>Each tool is a separate page that loads only its own WebAssembly module when you run it. Your files stay in this browser.</p></div></div>
+    <div class="launcher">
+      <a class="card app-card" href="text-analyze/"><p class="eyebrow">TEXT</p><h2>Analyze text</h2><p>Unicode-aware counts and word frequency.</p></a>
+      <a class="card app-card" href="text-normalize/"><p class="eyebrow">TEXT</p><h2>Normalize text</h2><p>NFC or NFKC Unicode normalization.</p></a>
+      <a class="card app-card" href="image-convert/"><p class="eyebrow">IMAGE</p><h2>Convert image</h2><p>PNG, JPEG and WebP conversion.</p></a>
+      <a class="card app-card" href="image-resize/"><p class="eyebrow">IMAGE</p><h2>Resize image</h2><p>Resize to exact pixel dimensions.</p></a>
+    </div>
+    <footer>Fieldkit <span>v0.1.0</span> <span>•</span> Rust + WebAssembly <span>•</span> No uploads</footer>
+  </main>
+</body>
+</html>

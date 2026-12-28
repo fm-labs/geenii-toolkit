@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { MODULES, moduleURL } from "../apps/demo/catalog.js";
+import { MODULES, moduleURL } from "../apps/sdk/catalog.js";
 
 const base = new URL("../dist/web/modules/", import.meta.url);
 const fixture = new URL("../examples/sample.png", import.meta.url);

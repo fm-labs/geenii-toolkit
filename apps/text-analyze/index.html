@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Analyze text · Fieldkit</title>
+  <link rel="stylesheet" href="../shared/style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="../"><span class="mark" aria-hidden="true">F<span>.</span></span><span><strong>fieldkit</strong><small>WASM toolkit</small></span></a>
+    <nav class="topbar-nav" aria-label="Fieldkit"><a class="back" href="../">← All tools</a><span class="connection"><span class="local-dot"></span> On-device</span></nav>
+  </header>
+  <main class="content">
+    <section class="panel" aria-labelledby="title">
+      <div class="panel-head"><div><p class="eyebrow">TEXT · ANALYZE</p><h1 id="title">Understand your text.</h1><p>Unicode-aware byte, scalar, grapheme, word and line counts, plus word frequency.</p></div><span class="module-state" id="module-state">Not loaded</span></div>
+      <div class="work-grid">
+        <div class="card">
+          <div class="card-head"><h2>Input</h2><button class="link-button" id="sample" type="button">Load sample</button></div>
+          <form id="tool-form">
+            <label for="text-input">Text</label>
+            <textarea id="text-input" rows="10" placeholder="Paste text here…">Rust makes portable tools possible. Portable tools work in the browser and the terminal.
+
+Café café. Hello, 世界! 👩‍💻</textarea>
+            <div class="form-row"><div><label for="top-words">Top words</label><input id="top-words" type="number" min="0" max="100" value="10" required></div></div>
+            <div class="actions"><button type="submit" class="primary">Analyze text <span aria-hidden="true">→</span></button><button type="button" class="cancel" id="cancel" hidden>Cancel</button></div>
+            <p class="hint">UTF-8 input · up to 4 MiB</p>
+          </form>
+        </div>
+        <div class="card result-card">
+          <div class="card-head"><h2>Results</h2><button class="link-button" id="copy" type="button" hidden>Copy JSON</button></div>
+          <div id="result" class="results" aria-live="polite"><div class="empty"><span class="empty-icon">Aa</span><strong>Ready to analyze</strong><p>Run the analysis to calculate statistics.</p></div></div>
+        </div>
+      </div>
+    </section>
+    <footer>Fieldkit <span>text@0.1.0</span> <span>•</span> Rust + WebAssembly <span>•</span> No uploads</footer>
+  </main>
+</body>
+</html>

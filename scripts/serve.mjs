@@ -20,14 +20,23 @@ if (!existsSync(resolve(root, "index.html"))) {
 http.createServer((req, res) => {
   const fail = (status, msg) => { res.writeHead(status, { "Content-Type": mime[".txt"] }); res.end(msg); };
   if (!["GET", "HEAD"].includes(req.method)) return fail(405, "Method not allowed");
-  let pathname;
-  try { pathname = decodeURIComponent(new URL(req.url, "http://localhost").pathname); }
+  let rawPath, pathname;
+  try { rawPath = new URL(req.url, "http://localhost").pathname; pathname = decodeURIComponent(rawPath); }
   catch { return fail(400, "Invalid URL"); }
-  if (pathname.includes("\0") || pathname.includes("\\")) return fail(400, "Invalid path");
-  const file = resolve(root, "." + (pathname === "/" ? "/index.html" : pathname));
-  if (!file.startsWith(resolve(root) + sep)) return fail(403, "Forbidden");
+  if (pathname.includes("\0") || pathname.includes("\\") || rawPath.startsWith("//")) return fail(400, "Invalid path");
+  let file = resolve(root, "." + pathname);
+  if (file !== resolve(root) && !file.startsWith(resolve(root) + sep)) return fail(403, "Forbidden");
   try {
-    const info = statSync(file);
+    let info = statSync(file);
+    if (info.isDirectory()) {
+      // Microapps live in folders; relative imports need the trailing slash.
+      if (!pathname.endsWith("/")) {
+        res.writeHead(301, { Location: rawPath + "/" });
+        return res.end();
+      }
+      file = resolve(file, "index.html");
+      info = statSync(file);
+    }
     if (!info.isFile()) return fail(404, "Not found");
     res.writeHead(200, {
       "Content-Type": mime[extname(file)] ?? "application/octet-stream",
@@ -40,4 +49,4 @@ http.createServer((req, res) => {
     if (req.method === "HEAD") return res.end();
     createReadStream(file).on("error", () => res.destroy()).pipe(res);
   } catch { fail(404, "Not found"); }
-}).listen(port, hostname, () => console.log("Toolkit demo: http://" + hostname + ":" + port));
+}).listen(port, hostname, () => console.log("Toolkit microapps: http://" + hostname + ":" + port + "/"));

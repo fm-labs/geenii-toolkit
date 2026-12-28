@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Resize image · Fieldkit</title>
+  <link rel="stylesheet" href="../shared/style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="../"><span class="mark" aria-hidden="true">F<span>.</span></span><span><strong>fieldkit</strong><small>WASM toolkit</small></span></a>
+    <nav class="topbar-nav" aria-label="Fieldkit"><a class="back" href="../">← All tools</a><span class="connection"><span class="local-dot"></span> On-device</span></nav>
+  </header>
+  <main class="content">
+    <section class="panel" aria-labelledby="title">
+      <div class="panel-head"><div><p class="eyebrow">IMAGE · RESIZE</p><h1 id="title">Make images fit.</h1><p>Resize PNG, JPEG and WebP images to exact dimensions entirely on-device.</p></div><span class="module-state" id="module-state">Not loaded</span></div>
+      <div class="work-grid">
+        <div class="card">
+          <div class="card-head"><h2>Source image</h2><button id="sample" type="button" class="link-button">Use sample</button></div>
+          <form id="tool-form">
+            <label class="file-drop" for="file-input"><span class="file-icon" aria-hidden="true">▧</span><strong>Choose or drop an image</strong><span>PNG, JPEG, WebP · up to 32 MiB</span><input id="file-input" type="file" accept="image/png,image/jpeg,image/webp"></label>
+            <p class="file-name" id="file-name">No image selected</p>
+            <div class="form-row"><div><label for="width">Width (px)</label><input id="width" type="number" min="1" max="8192" value="320" required></div><div><label for="height">Height (px)</label><input id="height" type="number" min="1" max="8192" value="180" required></div></div>
+            <div class="form-row"><div><label for="format">Output format</label><select id="format"><option value="webp">WebP (lossless)</option><option value="png">PNG</option><option value="jpeg">JPEG</option></select></div><div id="quality-field" hidden><label for="quality">JPEG quality</label><input id="quality" type="number" min="1" max="100" value="85" required></div></div>
+            <div class="actions"><button type="submit" class="primary">Resize image <span aria-hidden="true">→</span></button><button type="button" class="cancel" id="cancel" hidden>Cancel</button></div>
+            <p class="hint">Exact size: the aspect ratio changes unless it matches the source. Maximum 8,192 px per edge and 16 MP. Metadata is stripped; JPEG uses a white background.</p>
+          </form>
+        </div>
+        <div class="card result-card">
+          <div class="card-head"><h2>Output</h2><button class="link-button" id="copy" type="button" hidden>Copy</button></div>
+          <div id="result" class="results" aria-live="polite"><div class="empty"><span class="empty-icon">⤡</span><strong>Output appears here</strong><p>Choose an image and the target size.</p></div></div>
+        </div>
+      </div>
+    </section>
+    <footer>Fieldkit <span>image@0.1.0</span> <span>•</span> Rust + WebAssembly <span>•</span> No uploads</footer>
+  </main>
+</body>
+</html>

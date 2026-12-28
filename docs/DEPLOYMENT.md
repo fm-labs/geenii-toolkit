@@ -15,12 +15,13 @@ dist/
     image/0.1.0/image.wasm
     image/0.1.0/contract.wit
   web/
-    index.html                       optional example SPA
-    app.js
-    sdk.js
-    module-worker.js
-    catalog.js
-    style.css
+    index.html                       launcher for the microapps
+    sdk/                             sdk.js, catalog.js, module-worker.js
+    shared/                          ui.js, image.js, style.css
+    text_analyze/                    microapp (index.html, app.js)
+    text_normalize/
+    image_convert/
+    image_resize/
     modules/
       manifest.json                  generated browser file hashes
       text/0.1.0/
@@ -36,7 +37,7 @@ Jco output file names can vary by version. Publish entire directories, not only 
 
 ## Static hosting
 
-Upload `dist/web` to any static web host to deploy the example app. For independent apps, upload just `dist/web/modules` as `https://wasm.example.com/modules/` and host each app separately.
+Upload `dist/web` to any static web host to deploy the launcher and all microapps. Each microapp needs only its own folder plus `sdk/`, `shared/` and `modules/` beside it, so a single microapp can be deployed on its own by uploading those directories; the host must serve `index.html` for directory URLs. For independent apps, upload just `dist/web/modules` as `https://wasm.example.com/modules/` and host each app separately.
 
 Serve JS as text/javascript (or application/javascript), .wasm as application/wasm, JSON as application/json. Enable CORS for generated JS, WASM and any auxiliary files when modules are hosted cross-origin. For publicly released modules with no credentials, Access-Control-Allow-Origin: * is often appropriate. For private modules, design explicit authentication/CORS rather than sending user files to the server.
 
@@ -55,7 +56,7 @@ npm pack
 
 Move the tarball to your application's dependency directory, install it with npm install /path/to/tarball.tgz, and import the exported api interface from the package. Verify your bundler copies the adjacent WASM assets. Use `npm pack --dry-run` before shipping to check the file contents. For an actual publish, change @your-scope to a scope you own, remove private only when ready, pin dependencies and review the package contents.
 
-For the reusable SDK, copy the three handwritten files or turn them into your own package, leaving their relative paths intact (the default Worker URL is relative to sdk.js). The default SDK uses versioned dynamic URLs, not npm's bare specifiers. Direct npm imports are an alternative: wrap them in a dedicated Worker if operations are expensive.
+For the reusable SDK, copy `apps/sdk/` or turn it into your own package, leaving the three files together (the default Worker URL is relative to sdk.js, and the default module URL is `../modules/`). The default SDK uses versioned dynamic URLs, not npm's bare specifiers. Direct npm imports are an alternative: wrap them in a dedicated Worker if operations are expensive.
 
 ## Native distribution
 
