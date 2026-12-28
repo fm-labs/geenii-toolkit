@@ -37,7 +37,7 @@ Jco output file names can vary by version. Publish entire directories, not only 
 
 ## Container image
 
-`docker build -t toolkit-web .` produces an nginx image (non-root, port 8080) that serves `dist/web`; see the README's Docker section. To run the published image `fmlabs/geenii-toolkit` on a server, follow [Deploying with Docker Compose](DOCKER-COMPOSE.md). Versioned modules are served with `Cache-Control: no-cache` because 0.1.0 is still rebuilt in place; once each release bumps its version, change the `/modules/` location in `docker/nginx.conf` to the immutable policy below. If the app sits behind another proxy, keep its CSP and `application/wasm` MIME type intact.
+`docker build -t toolkit-web .` produces an nginx image (non-root, port 8080) that serves `dist/web`; see [Docker image](DEVELOPMENT.md#docker-image) in the development guide. To run the published image `fmlabs/geenii-toolkit` on a server, follow [Deploying with Docker Compose](DOCKER-COMPOSE.md). Versioned modules are served with `Cache-Control: no-cache` because 0.1.0 is still rebuilt in place; once each release bumps its version, change the `/modules/` location in `docker/nginx.conf` to the immutable policy below. If the app sits behind another proxy, keep its CSP and `application/wasm` MIME type intact.
 
 ## Static hosting
 

@@ -30,7 +30,7 @@ The project has about 1,700 hand-written lines.
 | Browser microapps + SDK (`apps`) | launcher, 4 microapps, shared UI kit, sdk, catalog, worker | ~600 |
 | Build/dev scripts (`scripts`) | build, serve, check-js | ~160 |
 | Tests (`tests`) | host, components, cli | ~180 |
-| Docs (`docs`, README) | API, DEPLOYMENT, EXTENDING, VALIDATION | ~400 |
+| Docs (`docs`, README) | README (users/admins), DEVELOPMENT, DOCKER-COMPOSE, API, DEPLOYMENT, EXTENDING, VALIDATION | ~400 |
 
 ## Architecture
 
