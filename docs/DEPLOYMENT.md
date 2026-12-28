@@ -2,7 +2,7 @@
 
 ## Generated layout
 
-After `npm run build`:
+After `pnpm build`:
 
 ```text
 dist/
@@ -18,10 +18,10 @@ dist/
     index.html                       launcher for the microapps
     sdk/                             sdk.js, catalog.js, module-worker.js
     shared/                          ui.js, image.js, style.css
-    text_analyze/                    microapp (index.html, app.js)
-    text_normalize/
-    image_convert/
-    image_resize/
+    text-analyze/                    microapp (index.html, app.js)
+    text-normalize/
+    image-convert/
+    image-resize/
     modules/
       manifest.json                  generated browser file hashes
       text/0.1.0/
@@ -34,6 +34,10 @@ dist/
 ```
 
 Jco output file names can vary by version. Publish entire directories, not only one guessed .wasm blob. The manifest contains byte sizes and SHA-256 for all generated module files. It is an inventory/integrity aid, not a signed manifest or automatic browser integrity check.
+
+## Container image
+
+`docker build -t toolkit-web .` produces an nginx image (non-root, port 8080) that serves `dist/web`; see the README's Docker section. Versioned modules are served with `Cache-Control: no-cache` because 0.1.0 is still rebuilt in place; once each release bumps its version, change the `/modules/` location in `docker/nginx.conf` to the immutable policy below. If the app sits behind another proxy, keep its CSP and `application/wasm` MIME type intact.
 
 ## Static hosting
 
@@ -54,7 +58,7 @@ cd dist/web/modules/text/0.1.0
 npm pack
 ```
 
-Move the tarball to your application's dependency directory, install it with npm install /path/to/tarball.tgz, and import the exported api interface from the package. Verify your bundler copies the adjacent WASM assets. Use `npm pack --dry-run` before shipping to check the file contents. For an actual publish, change @your-scope to a scope you own, remove private only when ready, pin dependencies and review the package contents.
+Move the tarball to your application's dependency directory, install it with npm install /path/to/tarball.tgz, and import the exported api interface from the package. Verify your bundler copies the adjacent WASM assets. Use `npm pack --dry-run` before shipping to check the file contents. For an actual publish, change @fm-labs to a scope you own, remove private only when ready, pin dependencies and review the package contents.
 
 For the reusable SDK, copy `apps/sdk/` or turn it into your own package, leaving the three files together (the default Worker URL is relative to sdk.js, and the default module URL is `../modules/`). The default SDK uses versioned dynamic URLs, not npm's bare specifiers. Direct npm imports are an alternative: wrap them in a dedicated Worker if operations are expensive.
 

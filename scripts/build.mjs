@@ -7,7 +7,8 @@ import { MODULES } from "../apps/sdk/catalog.js";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 process.chdir(root);
-const requested = process.argv.slice(2);
+// pnpm forwards a literal "--" (`pnpm run build -- text`); ignore it.
+const requested = process.argv.slice(2).filter(arg => arg !== "--");
 const names = requested.length ? [...new Set(requested)] : Object.keys(MODULES);
 for (const name of names) if (!Object.hasOwn(MODULES, name)) {
   console.error("Unknown module: " + name + "; choose text, inspect or image.");
@@ -71,7 +72,7 @@ try {
     const entrypoint = { import: "./" + name + ".js" };
     if (existsSync(join(stageWeb, name + ".d.ts"))) entrypoint.types = "./" + name + ".d.ts";
     writeFileSync(join(stageWeb, "package.json"), JSON.stringify({
-      name: "@your-scope/toolkit-" + name, version, private: true, type: "module",
+      name: "@fm-labs/toolkit-" + name, version, private: true, type: "module",
       description: "Toolkit " + name + " browser component bindings",
       exports: { ".": entrypoint },
     }, null, 2) + "\n");
@@ -101,7 +102,7 @@ try {
   mkdirSync("dist/web/modules", { recursive: true });
   writeFileSync("dist/manifest.json", JSON.stringify({ schema: 1, modules }, null, 2) + "\n");
   writeFileSync("dist/web/modules/manifest.json", JSON.stringify({ schema: 1, modules: browserModules }, null, 2) + "\n");
-  console.log("Done. npm run dev serves the microapps from dist/web; cargo run -p toolkit-cli -- --help runs the CLI.");
+  console.log("Done. pnpm dev serves the microapps from dist/web; cargo run -p toolkit-cli -- --help runs the CLI.");
 } catch (error) {
   console.error("Build failed: " + error.message);
   process.exitCode = 1;

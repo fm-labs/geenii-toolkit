@@ -1,4 +1,4 @@
-# Project Summary: geenii-toolkit ("Fieldkit")
+# Project Summary: geenii-toolkit
 
 *Analysis date: 2026-12-28*
 
@@ -13,11 +13,11 @@ This is a local-first processing toolkit and a starter template for a Rust/WebAs
 Each library compiles into its own **WebAssembly Component** with a versioned WIT contract. Two hosts consume the same canonical components:
 
 - a **native CLI** (`toolkit`), built on Wasmtime;
-- a **zero-framework browser SPA** that runs Jco-transpiled bindings inside a Web Worker.
+- four **zero-framework browser microapps** that run Jco-transpiled bindings inside a Web Worker.
 
 The main design rule is that all algorithms live in the guests. The hosts only handle I/O and call the WIT exports by name, so there is no second implementation in JS or in the CLI.
 
-The naming is inconsistent: the npm package is `geenii-toolkit`, the README and UI say **Fieldkit**, and the binary and crates use `toolkit`.
+The official project name is **geenii-toolkit**. The UI brand, binary and crates use the short form `toolkit`.
 
 ## Size and composition
 
@@ -27,7 +27,7 @@ The project has about 1,700 hand-written lines.
 |---|---|---|
 | Rust guests (`crates/*/src`) | common, text, inspect, image | ~470 |
 | Rust CLI host (`hosts/cli`) | `main.rs` | 193 |
-| Browser app + SDK (`apps/demo`) | app, sdk, catalog, worker, html, css | ~540 |
+| Browser microapps + SDK (`apps`) | launcher, 4 microapps, shared UI kit, sdk, catalog, worker | ~600 |
 | Build/dev scripts (`scripts`) | build, serve, check-js | ~160 |
 | Tests (`tests`) | host, components, cli | ~180 |
 | Docs (`docs`, README) | API, DEPLOYMENT, EXTENDING, VALIDATION | ~400 |
@@ -62,22 +62,24 @@ dist/web/modules/<mod>/0.1.0/{<mod>.js, *.core.wasm, *.d.ts, package.json}  ← 
   - Uses an empty `Linker` with no WASI, a 512 MiB store memory limit and a fuel budget of 5×10¹⁰.
   - Caps input reads, accepts `-` for stdin/stdout, and opens output files with create-new so it never overwrites.
 
-### Browser side (`apps/demo`)
+### Browser side (`apps/`)
 
-- **`catalog.js`**: the single source of module versions, operation names and byte limits. Both `build.mjs` and the SDK use it.
-- **`sdk.js` (`Toolkit` class)**:
+- **`sdk/catalog.js`**: the single source of module versions, operation names and byte limits. Both `build.mjs` and the SDK use it.
+- **`sdk/sdk.js` (`Toolkit` class)**:
   - Creates one lazy worker per module and validates input type and size before posting.
   - Supports a timeout (60 s by default), `cancel` (which terminates the worker and rejects pending jobs), `dispose`, and status callbacks.
   - The worker factory can be swapped in, which is how the tests run.
-- **`module-worker.js`**: dynamically `import()`s the versioned Jco entrypoint, caches it, and transfers `Uint8Array` results back.
-- **`app.js` / `index.html` / `style.css`**: a three-tab UI with samples, drag-and-drop, cancel, copy-JSON and download of converted images.
+- **`sdk/module-worker.js`**: dynamically `import()`s the versioned Jco entrypoint, caches it, and transfers `Uint8Array` results back.
+- **`shared/`**: the UI kit (`ui.js` with `createTool` and `filePicker`, `image.js` with the sample image and result rendering) and `style.css`.
+- **Microapps**: `text-analyze/`, `text-normalize/`, `image-convert/` and `image-resize/`, each a standalone `index.html` + `app.js` that uses one module. `index.html` at the root is a launcher. The `inspect` component has no browser microapp.
 
 ### Tooling
 
 - **`scripts/build.mjs`**:
-  - Builds each module separately (`npm run build -- text`).
+  - Builds each module separately (`pnpm build text`).
   - Stages output before replacing a release, and rejects components that import host capabilities.
   - Writes `contract.wit` and a per-module `package.json`, plus `dist/manifest.json` and `dist/web/modules/manifest.json` with SHA-256 hashes and sizes.
+- **`Dockerfile` + `docker/`**: a multi-stage build (Rust, pinned wasm-tools, pnpm, Jco) whose final image is non-root nginx serving `dist/web` on port 8080 with a strict CSP.
 - **`scripts/serve.mjs`**: a static dev server for `dist/web`, bound to loopback. It allows only GET/HEAD, guards against path traversal, and sets `nosniff` and `no-cache`.
 - **CI** (`.github/workflows/ci.yml`): on ubuntu, runs `check:js` → `test:host` → `cargo test` → `build` → `test:wasm` → CLI release build → `test:cli`, then uploads `dist` and the binary.
 
@@ -85,9 +87,9 @@ dist/web/modules/<mod>/0.1.0/{<mod>.js, *.core.wasm, *.d.ts, package.json}  ← 
 
 | Check | Result |
 |---|---|
-| `npm run check:js` | ✅ all files pass syntax checks |
-| `npm run test:host` (mocked workers) | ✅ 5/5 |
-| `npm run test:wasm` (real Jco output) | ✅ 4/4 |
+| `pnpm check:js` | ✅ all files pass syntax checks |
+| `pnpm test:host` (mocked workers) | ✅ 5/5 |
+| `pnpm test:wasm` (real Jco output) | ✅ 4/4 |
 | `cargo test` (default members) | ✅ 10/10 (common 2, text 3, inspect 2, image 3) |
 | WASM components built in `dist/` | ✅ all three present |
 | CLI binary `target/release/toolkit` | ❌ not built, so `test:cli` was not run |
@@ -111,13 +113,12 @@ Artifact sizes:
 ## Issues and gaps
 
 1. **Stale docs.** `docs/VALIDATION.md` says nothing was compiled and that the lockfiles are absent. Now `Cargo.lock`, `pnpm-lock.yaml` and built `dist/` artifacts exist, and the Rust and WASM tests pass.
-2. **Package manager mismatch.** The repo has a `pnpm-lock.yaml`, but the README and CI use `npm install` and the README mentions `package-lock.json`. CI therefore ignores the lockfile, so builds are not reproducible. `cargo install wasm-tools` is also unpinned in CI.
+2. **~~Package manager mismatch~~ (resolved).** CI, Docker and the README now use pnpm with `--frozen-lockfile`, pinned through `packageManager`. `cargo install wasm-tools` is still unpinned in CI.
 3. **Version duplicated in four places.** The version appears in the Cargo workspace, each WIT `package`, the CLI `*_VERSION` constants and `catalog.js`. Nothing checks that they agree, and a mismatch would only show up at runtime.
 4. **The CLI has no tests in `cargo test`.** It is not in `default-members` and has no unit tests. It is covered only by `tests/cli.test.mjs`, which needs a release build first.
 5. **Small correctness and robustness nits:**
    - `inspect` treats text containing control characters such as form feed or ESC as `unknown`. JSON detection is skipped for files over 4 MiB.
    - `image::decode` parses the header twice (once in `probe`, then again in `reader`).
-   - `build.mjs` copies `apps/demo` over `dist/web` without cleaning it first, so stale shell files can persist.
    - `moduleURL` accepts `file:` URLs.
    - `serve.mjs` follows symlinks. This is a dev-only server.
    - The image `quality` argument must be valid even for PNG/WebP. This is documented, but surprising.
@@ -131,6 +132,6 @@ Artifact sizes:
 
 1. Initialize git. Commit the lockfiles and choose one package manager (pnpm with `--frozen-lockfile`, or npm with `npm ci`), then align the README and CI.
 2. Update `docs/VALIDATION.md` to match the current verified state.
-3. Build the CLI (`cargo build --release -p toolkit-cli`) and run `npm run test:cli` to finish the end-to-end check.
+3. Build the CLI (`cargo build --release -p toolkit-cli`) and run `pnpm test:cli` to finish the end-to-end check.
 4. Add a version-consistency check: a script or test that compares the WIT package versions, the CLI constants and `catalog.js`.
 5. Add `cargo fmt --check`, `cargo clippy -D warnings` and pinned tool versions to CI. Consider adding fuzz targets for `inspect` and `image`.

@@ -29,7 +29,7 @@ test("stdin and result errors", () => {
   assert.notEqual(r.status, 0);
 });
 test("convert and resize outputs are inspected by the same component", () => {
-  const dir = mkdtempSync(join(tmpdir(), "fieldkit-"));
+  const dir = mkdtempSync(join(tmpdir(), "toolkit-"));
   try {
     const webp = join(dir, "test.webp");
     run("image", "convert", fixture, "--format", "webp", "-o", webp);

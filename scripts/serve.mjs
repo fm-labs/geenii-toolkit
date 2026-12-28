@@ -14,7 +14,7 @@ const mime = {
   ".txt": "text/plain; charset=utf-8",
 };
 if (!existsSync(resolve(root, "index.html"))) {
-  console.error("Build first with npm run build (or npm run build -- text).");
+  console.error("Build first with pnpm build (or pnpm build text).");
   process.exit(1);
 }
 http.createServer((req, res) => {

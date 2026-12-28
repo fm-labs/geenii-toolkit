@@ -10,7 +10,7 @@ export function sampleImage() {
   g.fillStyle = "#e9f4e3"; g.beginPath(); g.arc(480, 120, 80, 0, Math.PI * 2); g.fill();
   g.fillStyle = "#326a4b"; g.beginPath(); g.moveTo(0, 360); g.lineTo(220, 100); g.lineTo(440, 360); g.fill();
   return new Promise((resolve, reject) => canvas.toBlob(blob => blob
-    ? resolve(new File([blob], "fieldkit-sample.png", { type: "image/png" }))
+    ? resolve(new File([blob], "toolkit-sample.png", { type: "image/png" }))
     : reject(new Error("Could not create sample image")), "image/png"));
 }
 

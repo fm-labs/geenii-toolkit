@@ -1,43 +1,64 @@
-# Fieldkit — modular Rust / WebAssembly starter
+# geenii-toolkit — modular Rust / WebAssembly starter
 
-A local-first processing toolkit. Three independent Rust libraries implement text analysis, file inspection and still-image processing. Each compiles into its own **WebAssembly component**, with a versioned WIT interface. A Wasmtime CLI and a zero-framework browser SPA consume the same canonical component release (the browser runs its Jco-transpiled core modules).
+A local-first processing toolkit. Three independent Rust libraries implement text analysis, file inspection and still-image processing. Each compiles into its own **WebAssembly component**, with a versioned WIT interface. A Wasmtime CLI and a set of zero-framework browser microapps consume the same canonical component release (the browser runs its Jco-transpiled core modules).
 
 **This is a source distribution:** the ZIP contains implementation, contracts, hosts, tests, fixtures and build scripts, not compiled WASM, a native executable or installed dependencies. See [validation status](docs/VALIDATION.md).
 
 ## Quick start
 
-Requirements: a current stable Rust installed with rustup, Cargo, Node.js 22+ (a maintained LTS), npm, and a native linker/toolchain for Cargo dependencies. These commands assume the project root and a Bash-like shell. Windows PowerShell equivalents work for the npm/Cargo commands; on Windows use `toolkit.exe` for direct execution.
+Requirements: a current stable Rust installed with rustup, Cargo, Node.js 22+ (a maintained LTS), pnpm (enable it with `corepack enable`; the version is pinned in `package.json`), and a native linker/toolchain for Cargo dependencies. These commands assume the project root and a Bash-like shell. Windows PowerShell equivalents work for the pnpm/Cargo commands; on Windows use `toolkit.exe` for direct execution.
 
-Install the build tools (network access to crates.io/npm is needed):
+Install the build tools (network access to crates.io and the npm registry is needed):
 
 ```sh
 rustup target add wasm32-unknown-unknown
 cargo install wasm-tools --locked
-npm install
+corepack enable
+pnpm install --frozen-lockfile
 ```
 
 Build and package all three independent components:
 
 ```sh
-npm run build
+pnpm build
 ```
 
 Build just the text component instead (no other guest needs to compile):
 
 ```sh
-npm run build -- text
-# or: npm run build -- image inspect
+pnpm build text
+# or: pnpm build image inspect
 ```
 
-### Browser demo
+### Browser microapps
 
 ```sh
-npm run dev
+pnpm dev
 ```
 
-Open **http://127.0.0.1:4173**. The SPA includes the three tools, samples, file pickers/drop targets, module loading statuses, cancellation, copyable analysis and downloadable converted images.
+Open **http://127.0.0.1:4173/**. The launcher links to four single-purpose microapps, each a separate page:
 
-At page load, it fetches only HTML/CSS/JS shell files. Click **Run text tool**, **Inspect file** or **Run image tool** to import only that selected component and its core WASM assets in a dedicated Web Worker. Successful imports stay cached in that worker until cancelled, disposed or the page closes. DevTools' Network tab shows this behavior. If you built only `text`, the other tools correctly show a module load error; they do not have a JS processing fallback.
+| Microapp | URL | Module · operation |
+|---|---|---|
+| Analyze text | `/text-analyze/` | `text.analyze` |
+| Normalize text | `/text-normalize/` | `text.normalize` |
+| Convert image | `/image-convert/` | `image.probe` + `image.convert` |
+| Resize image | `/image-resize/` | `image.probe` + `image.resize` |
+
+Each page has samples, file pickers/drop targets (image apps), a module loading status, cancellation, copyable results or downloadable images.
+
+At page load, a microapp fetches only its HTML/CSS/JS shell files. Submitting its form imports only that app's component and core WASM assets in a dedicated Web Worker. Successful imports stay cached in that worker until cancelled, disposed or the page closes. DevTools' Network tab shows this behavior. If you built only `text`, the image apps correctly show a module load error; they do not have a JS processing fallback. The `inspect` component has no browser microapp yet; use it from the CLI or the SDK.
+
+### Docker (production-style web server)
+
+The `Dockerfile` builds everything inside the image (Rust toolchain from `rust-toolchain.toml`, pinned wasm-tools, pnpm with the frozen lockfile, Jco). The final image is nginx running as a non-root user, serving only the static `dist/web` files; the Node dev server is not used.
+
+```sh
+docker build -t toolkit-web .
+docker run --rm -p 8080:8080 toolkit-web
+```
+
+Open **http://localhost:8080/**. The container listens on port 8080 and has a `/healthz` endpoint (used by the image's `HEALTHCHECK`). The nginx configuration is in `docker/`: folder URLs serve `index.html`, `.wasm` is served as `application/wasm`, JS/CSS/JSON/WASM responses are gzipped, `/modules/` allows cross-origin loading, and every response carries a strict CSP (`script-src 'self' 'wasm-unsafe-eval'`) plus `nosniff`, `no-referrer` and COOP headers. Build arguments `NODE_VERSION`, `NGINX_IMAGE` and `WASM_TOOLS_VERSION` override the pinned versions; pnpm comes from `package.json` `packageManager`.
 
 ### Native CLI
 
@@ -137,11 +158,20 @@ crates/
 hosts/
   cli/             Clap + Wasmtime WIT host bindings
 apps/
-  demo/            standalone SPA, module catalog, reusable worker SDK
+  index.html       launcher linking the microapps
+  sdk/             reusable worker SDK + module catalog (sdk.js, catalog.js, module-worker.js)
+  shared/          shared UI kit (ui.js, image.js) and style.css
+  text-analyze/    microapp: index.html + app.js
+  text-normalize/  microapp
+  image-convert/   microapp
+  image-resize/    microapp
 scripts/
   build.mjs        individual guest builds + component packaging + Jco
   serve.mjs        local static HTTP server (WASM MIME type)
   check-js.mjs     syntax checks
+docker/
+  nginx.conf       static server config for the Docker image
+  security-headers.conf  CSP and other response headers
 examples/          original sample text, JSON and transparent PNG
 tests/             host unit tests, real WASM and CLI smoke tests
 docs/              contracts, deployment and extension guide
@@ -151,7 +181,7 @@ dist/              generated artifacts (after building)
 
 ## Use from your own separate SPA
 
-You do not need the demo UI. Copy or package `apps/demo/sdk.js`, `catalog.js` and `module-worker.js` together into your app. Serve those three files from your app origin and use a static component repository or CDN. The SDK calls WIT operations by name.
+You do not need the bundled microapps. Copy or package the `apps/sdk/` folder (`sdk.js`, `catalog.js`, `module-worker.js`) into your app. Serve those three files from your app origin and use a static component repository or CDN. Without a `baseUrl`, the SDK loads modules from `../modules/` relative to `sdk.js`. The SDK calls WIT operations by name.
 
 ```js
 import { Toolkit } from "./toolkit/sdk.js";
@@ -184,20 +214,20 @@ See [deployment guide](docs/DEPLOYMENT.md) for CDN, npm packages, separate apps 
 ## Tests
 
 ```sh
-npm run check:js      # syntax of all handwritten JS
-npm run test:host     # worker/loader tests; mocked workers, no Rust needed
+pnpm check:js         # syntax of all handwritten JS
+pnpm test:host        # worker/loader tests; mocked workers, no Rust needed
 cargo test            # native algorithm and limit unit tests
-npm run build         # real WIT component generation & validation
-npm run test:wasm     # real generated component functions in Node/Jco
+pnpm build            # real WIT component generation & validation
+pnpm test:wasm        # real generated component functions in Node/Jco
 cargo build --release -p toolkit-cli
-npm run test:cli      # real Wasmtime end-to-end CLI commands
+pnpm test:cli         # real Wasmtime end-to-end CLI commands
 ```
 
 For manual browser testing, open the Network panel, run each tool, verify only its versioned assets download, check status, try cancellation and an invalid file, and confirm the image download opens. The CI workflow runs the automated test sequence on Linux and uploads distribution artifacts.
 
 ## Next steps
 
-1. Build on a machine with Rust and network access. Run all WASM + CLI tests, inspect generated WIT, and commit generated Cargo.lock and package-lock.json before establishing a reproducible release pipeline.
+1. Build on a machine with Rust and network access. Run all WASM + CLI tests, inspect generated WIT, and commit Cargo.lock and pnpm-lock.yaml before establishing a reproducible release pipeline.
 2. Publish the component folders to a static module repository; test a separate SPA using the browser SDK pointing at that URL.
 3. Add a module using the [extension checklist](docs/EXTENDING.md).
 4. Consider streaming APIs for large files, richer typed errors, fuzz testing, and explicit orientation/color handling before production use.

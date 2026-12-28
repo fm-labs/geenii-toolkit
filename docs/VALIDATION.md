@@ -11,6 +11,6 @@ Executed in the authoring workspace:
 
 Not executed here: Rust compilation, Rust native unit tests, WIT validation, WASM component generation, Jco transpilation, real WASM smoke tests, native Wasmtime CLI build and CLI smoke tests, or real browser/WASM execution. Cargo, rustup, wasm-tools and the installed Jco dependency were not available in this restricted environment. The build pipeline includes these checks for a development machine and CI.
 
-Cargo.lock and package-lock.json are absent because package resolution was not run. Direct dependency specs are in Cargo.toml and package.json. Generate lockfiles at first successful build and commit them if you maintain the project. Build compatibility, codec behavior and performance are not yet empirically verified; use the integration tests to confirm before distributing.
+Cargo.lock and pnpm-lock.yaml are now present. CI and the Docker build install JS dependencies with `pnpm install --frozen-lockfile`, using the pnpm version pinned in package.json `packageManager`. Build compatibility, codec behavior and performance are not yet empirically verified; use the integration tests to confirm before distributing.
 
 No fabricated WASM files, mocked runtime in the demo, or native executable are included.

@@ -1,5 +1,5 @@
 {
-  "toolkit": "fieldkit",
+  "toolkit": "geenii-toolkit",
   "local": true,
   "modules": ["text", "inspect", "image"]
 }
