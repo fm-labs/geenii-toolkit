@@ -1,0 +1,18 @@
+{
+  "name": "geenii-toolkit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "node scripts/serve.mjs",
+    "test:host": "node --test tests/host.test.mjs",
+    "test:wasm": "node --test tests/components.test.mjs",
+    "test:cli": "node --test tests/cli.test.mjs",
+    "check:js": "node scripts/check-js.mjs"
+  },
+  "devDependencies": {
+    "@bytecodealliance/jco": "1.44.0"
+  }
+}

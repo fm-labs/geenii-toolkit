@@ -1,0 +1,19 @@
+package toolkit:image@0.1.0;
+
+world image {
+    export api: interface {
+        enum format {
+            png,
+            jpeg,
+            webp,
+        }
+        record image-info {
+            width: u32,
+            height: u32,
+            format: format,
+        }
+        probe: func(input: list<u8>) -> result<image-info, string>;
+        convert: func(input: list<u8>, target: format, quality: u8) -> result<list<u8>, string>;
+        resize: func(input: list<u8>, width: u32, height: u32, target: format, quality: u8) -> result<list<u8>, string>;
+    }
+}

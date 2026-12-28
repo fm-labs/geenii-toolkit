@@ -1,0 +1,21 @@
+package toolkit:inspect@0.1.0;
+
+world inspect {
+    export api: interface {
+        record detail {
+            name: string,
+            value: string,
+        }
+        record file-info {
+            bytes: u32,
+            kind: string,
+            mime: string,
+            detection: string,
+            sha256: string,
+            header-hex: string,
+            valid-utf8: bool,
+            details: list<detail>,
+        }
+        file: func(input: list<u8>) -> result<file-info, string>;
+    }
+}

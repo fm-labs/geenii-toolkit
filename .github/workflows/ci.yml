@@ -1,0 +1,32 @@
+name: Toolkit
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo install wasm-tools --locked
+      - run: npm install
+      - run: npm run check:js
+      - run: npm run test:host
+      - run: cargo test
+      - run: npm run build
+      - run: npm run test:wasm
+      - run: cargo build --release -p toolkit-cli
+      - run: npm run test:cli
+      - uses: actions/upload-artifact@v4
+        with:
+          name: toolkit-dist
+          path: |
+            dist/components/
+            dist/web/
+            dist/manifest.json
+            target/release/toolkit

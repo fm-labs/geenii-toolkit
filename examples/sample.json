@@ -1,0 +1,5 @@
+{
+  "toolkit": "fieldkit",
+  "local": true,
+  "modules": ["text", "inspect", "image"]
+}

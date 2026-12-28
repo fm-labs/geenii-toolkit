@@ -1,0 +1,25 @@
+package toolkit:text@0.1.0;
+
+world text {
+    export api: interface {
+        record word-count {
+            word: string,
+            count: u32,
+        }
+        record analysis {
+            bytes: u32,
+            scalars: u32,
+            graphemes: u32,
+            words: u32,
+            lines: u32,
+            unique-words: u32,
+            top-words: list<word-count>,
+        }
+        enum normalization {
+            nfc,
+            nfkc,
+        }
+        analyze: func(input: string, top: u32) -> result<analysis, string>;
+        normalize: func(input: string, form: normalization) -> result<string, string>;
+    }
+}

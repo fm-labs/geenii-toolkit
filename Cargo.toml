@@ -1,0 +1,27 @@
+[workspace]
+resolver = "2"
+members = ["crates/common", "crates/text", "crates/inspect", "crates/image", "hosts/cli"]
+default-members = ["crates/common", "crates/text", "crates/inspect", "crates/image"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace.dependencies]
+toolkit-common = { path = "crates/common" }
+wit-bindgen = "=0.46.0"
+unicode-segmentation = "1.12"
+unicode-normalization = "0.1"
+sha2 = "0.10"
+image = { version = "=0.25.8", default-features = false, features = ["png", "jpeg", "webp"] }
+serde_json = "1"
+clap = { version = "4.5", features = ["derive"] }
+anyhow = "1"
+wasmtime = { version = "38", features = ["component-model"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"
