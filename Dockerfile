@@ -10,9 +10,11 @@ ARG NGINX_IMAGE=nginxinc/nginx-unprivileged:1.31-alpine
 # ---------------------------------------------------------------------------
 # Build stage: Rust (via rust-toolchain.toml) + wasm-tools + Node/pnpm + Jco
 # ---------------------------------------------------------------------------
-FROM node:${NODE_VERSION}-bookworm AS build
+# The output (WASM + JS) is platform-independent: build once, natively, on the
+# builder's platform even for multi-arch images (no QEMU emulation of the Rust build).
+FROM --platform=$BUILDPLATFORM node:${NODE_VERSION}-bookworm AS build
 ARG WASM_TOOLS_VERSION=1.264.0
-ARG TARGETARCH
+ARG BUILDARCH
 ENV RUSTUP_HOME=/usr/local/rustup \
     CARGO_HOME=/usr/local/cargo \
     PATH=/usr/local/cargo/bin:$PATH \
@@ -23,9 +25,9 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
       | sh -s -- -y --profile minimal --default-toolchain none
 
 # Pinned prebuilt wasm-tools (much faster than cargo install).
-RUN case "$TARGETARCH" in \
+RUN case "$BUILDARCH" in \
       amd64) arch=x86_64 ;; arm64) arch=aarch64 ;; \
-      *) echo "Unsupported TARGETARCH: $TARGETARCH" >&2; exit 1 ;; \
+      *) echo "Unsupported BUILDARCH: $BUILDARCH" >&2; exit 1 ;; \
     esac \
  && name="wasm-tools-${WASM_TOOLS_VERSION}-${arch}-linux" \
  && curl -fsSL "https://github.com/bytecodealliance/wasm-tools/releases/download/v${WASM_TOOLS_VERSION}/${name}.tar.gz" \
