@@ -8,15 +8,16 @@ Related docs: [API contracts](API.md) · [Distribution and deployment](DEPLOYMEN
 
 ## Setup
 
-Requirements: a current stable Rust installed with rustup, Cargo, Node.js 22+ (a maintained LTS), pnpm (enable it with `corepack enable`; the version is pinned in `package.json`), and a native linker/toolchain for Cargo dependencies. These commands assume the project root and a Bash-like shell. Windows PowerShell equivalents work for the pnpm/Cargo commands; on Windows use `toolkit.exe` for direct execution.
+Requirements: rustup (it installs the pinned Rust version from `rust-toolchain.toml`, currently 1.101.0, with the wasm32 target, on first use), Cargo, Node.js 22+ (a maintained LTS), pnpm (enable it with `corepack enable`; the version is pinned in `package.json`), and a native linker/toolchain for Cargo dependencies. These commands assume the project root and a Bash-like shell. Windows PowerShell equivalents work for the pnpm/Cargo commands; on Windows use `toolkit.exe` for direct execution.
 
 Install the build tools (network access to crates.io and the npm registry is needed):
 
 ```sh
-rustup target add wasm32-unknown-unknown
-cargo install wasm-tools --locked
+rustup toolchain install                 # exact version from rust-toolchain.toml
+cargo install wasm-tools@1.264.0 --locked  # same version as CI and the Dockerfile
 corepack enable
 pnpm install --frozen-lockfile
+pnpm exec playwright install chromium firefox   # only for pnpm test:browser / metrics
 ```
 
 Build and package all three independent components:
@@ -38,7 +39,7 @@ pnpm build text
 pnpm dev
 ```
 
-Open **http://127.0.0.1:4173/**. `scripts/serve.mjs` is a development server only; production uses the nginx image below.
+Open **http://127.0.0.1:4173/**. `scripts/serve.mjs` is a development server only; production uses the nginx image below. It sends the same security headers as the image (CSP included, read from `docker/security-headers.conf`), so CSP problems show up locally too.
 
 At page load, a microapp fetches only its HTML/CSS/JS shell files. Submitting its form imports only that app's component and core WASM assets in a dedicated Web Worker. Successful imports stay cached in that worker until cancelled, disposed or the page closes. DevTools' Network tab shows this behavior. If you built only `text`, the image apps correctly show a module load error; they do not have a JS processing fallback. The `inspect` component has no browser microapp yet; use it from the CLI or the SDK.
 
@@ -150,13 +151,15 @@ apps/
   image-resize/    microapp
 scripts/
   build.mjs        individual guest builds + component packaging + Jco
-  serve.mjs        local static HTTP server (WASM MIME type)
+  serve.mjs        pnpm dev: local static server
+  static-server.mjs  static server (MIME types + production security headers), used by serve.mjs and browser tests
+  metrics.mjs      baseline size/timing/memory report (dist/metrics.json)
   check-js.mjs     syntax checks
 docker/
   nginx.conf       static server config for the Docker image
   security-headers.conf  CSP and other response headers
 examples/          original sample text, JSON and transparent PNG
-tests/             host unit tests, real WASM and CLI smoke tests
+tests/             host unit tests; real WASM, CLI and browser (Playwright) smoke tests
 docs/              contracts, deployment and extension guide
 .github/workflows/  CI pipeline
 dist/              generated artifacts (after building)
@@ -204,13 +207,18 @@ pnpm build            # real WIT component generation & validation
 pnpm test:wasm        # real generated component functions in Node/Jco
 cargo build --release -p toolkit-cli
 pnpm test:cli         # real Wasmtime end-to-end CLI commands
+pnpm test:browser     # real microapps in headless Chromium (Playwright)
+TOOLKIT_BROWSERS=chromium,firefox pnpm test:browser
+pnpm metrics          # sizes, init/workload timings, peak memory → dist/metrics.json
 ```
 
-For manual browser testing, open the Network panel, run each tool, verify only its versioned assets download, check status, try cancellation and an invalid file, and confirm the image download opens. The CI workflow runs the automated test sequence on Linux and uploads distribution artifacts.
+`test:browser` serves `dist/web` with the production security headers and checks, for every microapp: nothing loads before the first run, only that app's versioned module is fetched (with `application/wasm` / `text/javascript` MIME types), results render, guest errors are shown, cancel then retry works, the image download is a real file, every request is a same-origin GET, and no CSP violation or page error happens.
+
+The CI workflow runs the whole sequence on Linux (browser tests in Chromium and Firefox), then `pnpm metrics`, and uploads the distribution artifacts with `dist/metrics.json`. Current results and baseline numbers are in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
 
 ## Next steps
 
-1. Build on a machine with Rust and network access. Run all WASM + CLI tests, inspect generated WIT, and commit Cargo.lock and pnpm-lock.yaml before establishing a reproducible release pipeline.
+1. Follow the expansion roadmap (`expansion-plan.md`); M0 (baseline) is done, see [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
 2. Publish the component folders to a static module repository; test a separate SPA using the browser SDK pointing at that URL.
 3. Add a module using the [extension checklist](EXTENDING.md).
 4. Consider streaming APIs for large files, richer typed errors, fuzz testing, and explicit orientation/color handling before production use.

@@ -28,6 +28,22 @@ test("stdin and result errors", () => {
   const r = spawnSync(binary, ["--components", components, "text", "analyze", "-", "--top", "101"], { input: "a", encoding: "utf8" });
   assert.notEqual(r.status, 0);
 });
+test("binary stdout carries only image bytes; diagnostics go to stderr", () => {
+  const r = spawnSync(binary, ["--components", components, "image", "convert", fixture, "--format", "webp", "-o", "-"]);
+  assert.equal(r.status, 0, r.stderr.toString());
+  assert.equal(r.stdout.subarray(0, 4).toString("latin1"), "RIFF");
+  assert.equal(r.stdout.subarray(8, 12).toString("latin1"), "WEBP");
+  assert.equal(r.stderr.length, 0);
+});
+test("missing input and unknown component directory fail with a message", () => {
+  const missing = spawnSync(binary, ["--components", components, "inspect", "file", join(root, "examples", "does-not-exist")], { encoding: "utf8" });
+  assert.notEqual(missing.status, 0);
+  assert.equal(missing.stdout, "");
+  assert.match(missing.stderr, /^toolkit: /);
+  const noComponents = spawnSync(binary, ["--components", join(root, "examples"), "text", "analyze", "-"], { input: "a", encoding: "utf8" });
+  assert.notEqual(noComponents.status, 0);
+  assert.match(noComponents.stderr, /build it with/);
+});
 test("convert and resize outputs are inspected by the same component", () => {
   const dir = mkdtempSync(join(tmpdir(), "toolkit-"));
   try {

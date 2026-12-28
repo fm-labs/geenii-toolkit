@@ -1,16 +1,18 @@
 # Validation status
 
-This is a source starter, not a compiled release.
+The full baseline (milestone M0 of the expansion plan) has been executed: Rust native tests, WIT component generation and validation, Jco transpilation, real component tests in Node, Wasmtime CLI end-to-end tests and real-browser tests in Chromium and Firefox. Two clean builds in different directories produced byte-identical components and browser assets.
 
-Executed in the authoring workspace:
-- Node syntax checks for the app, SDK, worker, scripts and tests.
-- Five host/SDK tests using an explicit Worker test double (lazy creation, module reuse, message/transfer routing, errors, cancellation, timeout, input checks).
-- TOML/JSON parsing, HTML ID/reference checks, PNG fixture chunk CRC checks, and structural ZIP validation.
-- Static shell HTTP smoke test: HTML and JS MIME, missing file response (404), and rejected POST (405).
-- Actual build script attempted: it stopped immediately with a clear missing-Cargo error.
+The run log (exact commands, tool versions, results, artifact sizes, baseline timings and open issues) is kept in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md). CI repeats the same sequence on every push.
 
-Not executed here: Rust compilation, Rust native unit tests, WIT validation, WASM component generation, Jco transpilation, real WASM smoke tests, native Wasmtime CLI build and CLI smoke tests, or real browser/WASM execution. Cargo, rustup, wasm-tools and the installed Jco dependency were not available in this restricted environment. The build pipeline includes these checks for a development machine and CI.
+What the tests cover:
 
-Cargo.lock and pnpm-lock.yaml are now present. CI and the Docker build install JS dependencies with `pnpm install --frozen-lockfile`, using the pnpm version pinned in package.json `packageManager`. Build compatibility, codec behavior and performance are not yet empirically verified; use the integration tests to confirm before distributing.
+| Suite | Command | Runs |
+| --- | --- | --- |
+| Syntax | `pnpm check:js` | `node --check` on all handwritten JS |
+| SDK host | `pnpm test:host` | Worker routing, lazy creation, cancel, timeout, input checks — **mocked worker** |
+| Native | `cargo test` | Rust algorithms and resource limits |
+| Components | `pnpm test:wasm` | Real Jco output of each component in Node |
+| CLI | `pnpm test:cli` | Real Wasmtime host: JSON and binary stdout, stdin, errors, overwrite refusal |
+| Browser | `pnpm test:browser` | Real microapps in headless browsers with the production CSP |
 
-No fabricated WASM files, mocked runtime in the demo, or native executable are included.
+Not yet covered: fuzzing, Safari/WebKit, Windows, and measured memory of the WASM instance itself (the metrics record process peak RSS only). No fabricated WASM files, mocked runtime in the microapps, or prebuilt native executable are included in the repository.

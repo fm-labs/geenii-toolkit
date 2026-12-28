@@ -80,19 +80,23 @@ dist/web/modules/<mod>/0.1.0/{<mod>.js, *.core.wasm, *.d.ts, package.json}  ← 
   - Stages output before replacing a release, and rejects components that import host capabilities.
   - Writes `contract.wit` and a per-module `package.json`, plus `dist/manifest.json` and `dist/web/modules/manifest.json` with SHA-256 hashes and sizes.
 - **`Dockerfile` + `docker/`**: a multi-stage build (Rust, pinned wasm-tools, pnpm, Jco) whose final image is non-root nginx serving `dist/web` on port 8080 with a strict CSP.
-- **`scripts/serve.mjs`**: a static dev server for `dist/web`, bound to loopback. It allows only GET/HEAD, guards against path traversal, and sets `nosniff` and `no-cache`.
-- **CI** (`.github/workflows/ci.yml`): on ubuntu, runs `check:js` → `test:host` → `cargo test` → `build` → `test:wasm` → CLI release build → `test:cli`, then uploads `dist` and the binary.
+- **`scripts/serve.mjs` / `scripts/static-server.mjs`**: a static dev server for `dist/web`, bound to loopback. It allows only GET/HEAD, guards against path traversal, sets `no-cache` and sends the nginx image's security headers (CSP included). The browser tests use the same server.
+- **`scripts/metrics.mjs`** (`pnpm metrics`): artifact sizes, init/workload timings in Node, Chromium and the CLI, and peak memory → `dist/metrics.json`.
+- **CI** (`.github/workflows/ci.yml`): on ubuntu, on the Rust version pinned in `rust-toolchain.toml` and a pinned wasm-tools, runs `check:js` → `test:host` → `cargo test` → `build` → `test:wasm` → CLI release build → `test:cli` → `test:browser` (Chromium + Firefox) → `metrics`, then uploads `dist`, the metrics and the binary.
 
-## Current state (verified in this workspace)
+## Current state (verified in this workspace, 2026-12-28)
+
+The expansion plan's M0 baseline gate passes; full log and metrics are in `docs/IMPLEMENTATION_STATUS.md`.
 
 | Check | Result |
 |---|---|
 | `pnpm check:js` | ✅ all files pass syntax checks |
 | `pnpm test:host` (mocked workers) | ✅ 5/5 |
-| `pnpm test:wasm` (real Jco output) | ✅ 4/4 |
+| `pnpm test:wasm` (real Jco output) | ✅ 5/5 |
 | `cargo test` (default members) | ✅ 10/10 (common 2, text 3, inspect 2, image 3) |
-| WASM components built in `dist/` | ✅ all three present |
-| CLI binary `target/release/toolkit` | ❌ not built, so `test:cli` was not run |
+| `pnpm test:cli` (real Wasmtime host) | ✅ 5/5 |
+| `pnpm test:browser` (Chromium + Firefox) | ✅ 10/10 |
+| Reproducible build (clean copy, other path) | ✅ identical hashes for all artifacts |
 
 Artifact sizes:
 
@@ -112,8 +116,8 @@ Artifact sizes:
 
 ## Issues and gaps
 
-1. **Stale docs.** `docs/VALIDATION.md` says nothing was compiled and that the lockfiles are absent. Now `Cargo.lock`, `pnpm-lock.yaml` and built `dist/` artifacts exist, and the Rust and WASM tests pass.
-2. **~~Package manager mismatch~~ (resolved).** CI, Docker and the README now use pnpm with `--frozen-lockfile`, pinned through `packageManager`. `cargo install wasm-tools` is still unpinned in CI.
+1. **~~Stale docs~~ (resolved).** `docs/VALIDATION.md` now reflects the verified state.
+2. **~~Package manager mismatch~~ (resolved).** CI, Docker and the README now use pnpm with `--frozen-lockfile`, pinned through `packageManager`. Rust (`rust-toolchain.toml`) and wasm-tools are pinned too.
 3. **Version duplicated in four places.** The version appears in the Cargo workspace, each WIT `package`, the CLI `*_VERSION` constants and `catalog.js`. Nothing checks that they agree, and a mismatch would only show up at runtime.
 4. **The CLI has no tests in `cargo test`.** It is not in `default-members` and has no unit tests. It is covered only by `tests/cli.test.mjs`, which needs a release build first.
 5. **Small correctness and robustness nits:**
@@ -124,14 +128,10 @@ Artifact sizes:
    - The image `quality` argument must be valid even for PNG/WebP. This is documented, but surprising.
 6. **Scaling.** Whole files are buffered with no streaming, and the WebP encoder is lossless only. The README's next steps already list streaming, typed errors, fuzzing and EXIF/color handling.
 7. **Housekeeping.**
-   - The project is not a git repository.
-   - `.idea/` is present but missing from `.gitignore`.
    - There is no linting or formatting step in CI (`check-js` is syntax-only; there is no `cargo fmt --check` or `clippy`).
 
 ## Suggested next steps
 
-1. Initialize git. Commit the lockfiles and choose one package manager (pnpm with `--frozen-lockfile`, or npm with `npm ci`), then align the README and CI.
-2. Update `docs/VALIDATION.md` to match the current verified state.
-3. Build the CLI (`cargo build --release -p toolkit-cli`) and run `pnpm test:cli` to finish the end-to-end check.
-4. Add a version-consistency check: a script or test that compares the WIT package versions, the CLI constants and `catalog.js`.
-5. Add `cargo fmt --check`, `cargo clippy -D warnings` and pinned tool versions to CI. Consider adding fuzz targets for `inspect` and `image`.
+1. Continue with M1 of `expansion-plan.md` (M0 is done).
+2. Add a version-consistency check: a script or test that compares the WIT package versions, the CLI constants and `catalog.js`.
+3. Run `cargo fmt` once (5 files differ today), then add `cargo fmt --check` and `cargo clippy -D warnings` to CI (clippy is already clean). Consider adding fuzz targets for `inspect` and `image`.

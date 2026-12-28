@@ -109,7 +109,7 @@ fn load(root: &Path, module: &str, version: &str) -> Result<(Component, Linker<S
     let engine = Engine::new(&cfg).map_err(|e| anyhow!("{e:#}"))?;
     let path = root.join(module).join(version).join(format!("{module}.wasm"));
     let component = Component::from_file(&engine, &path)
-        .map_err(|e| anyhow!("Loading {}: {e:#}; build it with npm run build -- {module}", path.display()))?;
+        .map_err(|e| anyhow!("Loading {}: {e:#}; build it with pnpm run build {module}", path.display()))?;
     // No WASI linker: components cannot access filesystem, network or environment.
     let linker = Linker::new(&engine);
     let limits = StoreLimitsBuilder::new()
