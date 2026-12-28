@@ -58,7 +58,7 @@ docker build -t toolkit-web .
 docker run --rm -p 8080:8080 toolkit-web
 ```
 
-Open **http://localhost:8080/**. The container listens on port 8080 and has a `/healthz` endpoint (used by the image's `HEALTHCHECK`). The nginx configuration is in `docker/`: folder URLs serve `index.html`, `.wasm` is served as `application/wasm`, JS/CSS/JSON/WASM responses are gzipped, `/modules/` allows cross-origin loading, and every response carries a strict CSP (`script-src 'self' 'wasm-unsafe-eval'`) plus `nosniff`, `no-referrer` and COOP headers. Build arguments `NODE_VERSION`, `NGINX_IMAGE` and `WASM_TOOLS_VERSION` override the pinned versions; pnpm comes from `package.json` `packageManager`.
+Open **http://localhost:8080/**. The container listens on port 8080 and has a `/healthz` endpoint (used by the image's `HEALTHCHECK`). The nginx configuration is in `docker/`: folder URLs serve `index.html`, `.wasm` is served as `application/wasm`, JS/CSS/JSON/WASM responses are gzipped, `/modules/` allows cross-origin loading, and every response carries a strict CSP (`script-src 'self' 'wasm-unsafe-eval'`) plus `nosniff`, `no-referrer` and COOP headers. Build arguments `NODE_VERSION`, `NGINX_IMAGE` and `WASM_TOOLS_VERSION` override the pinned versions; pnpm comes from `package.json` `packageManager`. To deploy the published image `fmlabs/geenii-toolkit` on a server, see [Deploying with Docker Compose](docs/DOCKER-COMPOSE.md).
 
 ### Native CLI
 
