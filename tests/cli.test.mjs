@@ -281,6 +281,38 @@ test("csv: inspect, preview, to-json, convert to TSV, formula-safe, errors and e
   assert.equal(cli(["csv", "preview", "-", "--rows", "501"], "a").status, 4);
   assert.equal(cli(["csv", "inspect", "-", "-d", "ab"], "a").status, 2);
 });
+test("qr: info, svg, png, terminal, text sources, errors and exit codes", () => {
+  const info = JSON.parse(run("qr", "info", "--text", "HELLO WORLD", "--ec", "quartile"));
+  assert.deepEqual(info, { version: 1, ecLevel: "quartile", size: 21, segments: [{ mode: "alphanumeric", bytes: 11 }], dataBits: 74, capacityBits: 104 });
+  // A file or stdin loses one trailing line break; --text is used as given.
+  assert.equal(JSON.parse(cli(["qr", "info", "-"], "Grüße\r\n").stdout).segments[0].bytes, 7);
+  assert.equal(JSON.parse(run("qr", "info", "--text", "Grüße\n")).segments[0].bytes, 8);
+  const svg = cli(["qr", "svg", "-t", "hi", "--scale", "2", "--quiet-zone", "1", "--dark", "#036", "--light", "transparent"]);
+  assert.equal(svg.status, 0, svg.stderr);
+  assert.match(svg.stdout, /^<svg [^>]*width="46" height="46" viewBox="0 0 23 23"/);
+  assert.match(svg.stdout, /<path fill="#003366" d="M1,1h7v1h-7z/);
+  assert.ok(!svg.stdout.includes("<rect"));
+  const term = run("qr", "terminal", "-t", "hi").split("\n");
+  assert.equal(term.length, 14); // (21 + 2×2) / 2 rounded up, plus the final newline
+  assert.equal([...term[0]].length, 25);
+  const dir = mkdtempSync(join(tmpdir(), "toolkit-qr-"));
+  try {
+    const out = join(dir, "code.png");
+    assert.equal(cli(["qr", "png", "-t", "https://example.com/", "-o", out]).status, 0);
+    const png = readFileSync(out);
+    assert.equal(png.subarray(1, 4).toString("latin1"), "PNG");
+    assert.equal(png.readUInt32BE(16), 33 * 8); // version 2 (25 modules) + 2×4 margin
+    assert.equal(cli(["qr", "png", "-t", "x", "-o", out]).status, 3);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+
+  const long = cli(["qr", "info", "-t", "a".repeat(3000)]);
+  assert.equal(long.status, 4);
+  assert.match(long.stderr, /^toolkit: limit-exceeded: The text \(3000 bytes\) does not fit/);
+  assert.equal(cli(["qr", "png", "-t", "x", "--min-version", "40", "--scale", "64", "-o", "-"]).status, 4);
+  assert.equal(cli(["qr", "svg", "-t", "x", "--dark", "red"]).status, 2);
+  assert.equal(cli(["qr", "svg", "-t", "x", "--dark", "#fff", "--light", "#fff"]).status, 4);
+  assert.equal(cli(["qr", "info"]).status, 2);
+});
 test("pdf: page count, split into a directory without overwriting, range errors", () => {
   const sample = join(root, "examples", "sample.pdf");
   assert.equal(run("pdf", "page-count", sample), "3\n");

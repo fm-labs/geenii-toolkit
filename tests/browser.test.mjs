@@ -81,7 +81,7 @@ for (const browserName of BROWSERS) describe(browserName, () => {
   test("launcher links every microapp and loads no module", async () => {
     const s = await open("./");
     const links = await s.page.locator(".launcher a").evaluateAll(as => as.map(a => a.getAttribute("href")));
-    assert.deepEqual(links, ["text-analyze/", "text-normalize/", "image-convert/", "image-resize/", "text-diff/", "text-markdown/", "markdown-toc/", "text-regex/", "encoding-convert/", "hash-checksum/", "file-base64/", "pdf-split/", "pdf-merge/", "csv-convert/"]);
+    assert.deepEqual(links, ["text-analyze/", "text-normalize/", "image-convert/", "image-resize/", "text-diff/", "text-markdown/", "markdown-toc/", "text-regex/", "encoding-convert/", "hash-checksum/", "file-base64/", "pdf-split/", "pdf-merge/", "csv-convert/", "qr-code/"]);
     await s.page.waitForLoadState("networkidle");
     assert.deepEqual(s.moduleRequests(), []);
     await s.close();
@@ -513,6 +513,46 @@ for (const browserName of BROWSERS) describe(browserName, () => {
     await page.locator("#result .csv-page", { hasText: "Rows 1–1 of 1" }).waitFor();
     assert.equal(await page.locator("#result .csv-missing").count(), 1);
     assertOnlyModule(s, "csv");
+    await s.close();
+  });
+
+  test("qr-code: preview, info, PNG and SVG downloads, warnings, too-long error", async () => {
+    const s = await open("qr-code/");
+    const { page } = s;
+    await page.waitForLoadState("networkidle");
+    assert.deepEqual(s.moduleRequests(), []);
+    await submit(page);
+    await page.locator("#result img.qr-preview").waitFor();
+    // https://example.com/ at M: version 2 (25 modules) + 2×4 margin, 8 px each.
+    const size = await page.locator("#result img.qr-preview").evaluate(img => img.decode().then(() => [img.naturalWidth, img.naturalHeight]));
+    assert.deepEqual(size, [264, 264]);
+    assert.match(await page.locator("#result .kv").textContent(), /2 · 25 × 25 modules/);
+    let [download] = await Promise.all([page.waitForEvent("download"), page.locator("#result a.download", { hasText: "PNG" }).click()]);
+    assert.equal(download.suggestedFilename(), "example.com.png");
+    assert.equal((await readFile(await download.path())).subarray(1, 4).toString("latin1"), "PNG");
+    [download] = await Promise.all([page.waitForEvent("download"), page.locator("#result a.download", { hasText: "SVG" }).click()]);
+    assert.equal(download.suggestedFilename(), "example.com.svg");
+    assert.match(await readFile(await download.path(), "utf8"), /^<svg xmlns="http:\/\/www.w3.org\/2000\/svg" version="1.1" width="264" height="264"/);
+    assert.equal(await page.locator("#result .qr-warnings").count(), 0);
+
+    // Sample (Wi-Fi), high error correction, small margin, inverted colors: warnings.
+    await page.locator("#sample").click();
+    await page.locator("#ec-level").selectOption("high");
+    await page.locator("#quiet-zone").fill("1");
+    await page.locator("#dark").fill("#ffffff");
+    await page.locator("#light").fill("#000000");
+    await submit(page);
+    await page.locator("#result .qr-warnings").waitFor();
+    const warnings = await page.locator("#result .qr-warnings li").allTextContents();
+    assert.equal(warnings.length, 2);
+    assert.match(warnings[1], /inverted/);
+    assert.match(await page.locator("#result .kv").textContent(), /High \(H\)/);
+
+    await page.locator("#text-input").fill("x".repeat(1300));
+    await submit(page);
+    await page.locator("#result .error").waitFor();
+    assert.match(await errorText(page), /does not fit in a QR code at error correction level high \(H\)/);
+    assertOnlyModule(s, "qr");
     await s.close();
   });
 

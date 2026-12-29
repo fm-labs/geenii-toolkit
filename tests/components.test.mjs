@@ -251,6 +251,41 @@ test("csv component: quoting, headers, ragged rows, BOM, formula-safe export, st
   assert.equal(guestError(() => c.convert(utf8("a"), R, { ...W, delimiter: 10 })).code, "invalid-input");
   assert.equal(guestError(() => c.inspect(new Uint8Array(16 * 1024 * 1024 + 1), R)).code, "limit-exceeded");
 });
+test("qr component: matrix, segments, SVG, PNG, minimum version, structured errors", async () => {
+  const q = await api("qr");
+  const O = { ecLevel: "quartile", minVersion: 1 };
+  const S = { scale: 8, quietZone: 4, dark: 0x000000ff, light: 0xffffffff };
+  const m = q.encode("HELLO WORLD", O);
+  assert.deepEqual([m.version, m.ecLevel, m.size, m.modules.length, m.dataBits, m.capacityBits], [1, "quartile", 21, 441, 74, 104]);
+  assert.deepEqual(m.segments, [{ mode: "alphanumeric", bytes: 11 }]);
+  // Finder pattern in the top-left corner: dark 7×7 ring, light ring inside, dark 3×3 centre.
+  const dark = (x, y) => m.modules[y * m.size + x] === 1;
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6].map(i => [dark(i, 0), dark(0, i), dark(i, 6), dark(6, i)].every(Boolean)), Array(7).fill(true));
+  assert.deepEqual([dark(1, 1), dark(5, 5), dark(2, 2), dark(4, 4), dark(7, 7)], [false, false, true, true, false]);
+  // UTF-8 text that looks like Shift JIS stays in byte mode.
+  assert.deepEqual(q.encode("日本", O).segments, [{ mode: "byte", bytes: 6 }]);
+  assert.equal(q.encode("hi", { ...O, minVersion: 7 }).size, 45);
+
+  const svg = q.svg("HELLO WORLD", O, S);
+  assert.ok(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="232" height="232" viewBox="0 0 29 29"'));
+  const runs = [...svg.matchAll(/h(\d+)v1/g)].reduce((n, r) => n + Number(r[1]), 0);
+  assert.equal(runs, m.modules.reduce((a, b) => a + b, 0));
+  assert.equal(q.svg("HELLO WORLD", O, S), svg);
+  assert.ok(!q.svg("x", O, { ...S, light: 0 }).includes("<rect"));
+
+  const png = q.png("HELLO WORLD", O, S);
+  const view = new DataView(png.buffer, png.byteOffset);
+  assert.equal(Buffer.from(png.subarray(1, 4)).toString("latin1"), "PNG");
+  assert.deepEqual([view.getUint32(16), view.getUint32(20), png[24], png[25]], [232, 232, 1, 3]); // 1-bit indexed
+
+  assert.equal(guestError(() => q.encode("", O)).code, "invalid-input");
+  assert.equal(guestError(() => q.encode("x", { ...O, minVersion: 41 })).code, "invalid-input");
+  assert.match(guestError(() => q.encode("a".repeat(1664), O)).message, /at most 1663 bytes/);
+  assert.equal(guestError(() => q.encode("a".repeat(4097), O)).code, "limit-exceeded");
+  assert.equal(guestError(() => q.png("x", { ...O, minVersion: 40 }, { ...S, scale: 23 })).code, "limit-exceeded");
+  assert.equal(guestError(() => q.svg("x", O, { ...S, light: S.dark })).code, "invalid-input");
+  assert.equal(guestError(() => q.svg("x", O, { ...S, scale: 0 })).code, "invalid-input");
+});
 test("pdf component: page count, split by ranges and every N, structured errors", async () => {
   const p = await api("pdf");
   const pdf = new Uint8Array(await readFile(new URL("../examples/sample.pdf", import.meta.url)));

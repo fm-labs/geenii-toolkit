@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["crates/common", "crates/text", "crates/inspect", "crates/image", "crates/hash", "crates/diff", "crates/encoding", "crates/regex", "crates/markdown", "crates/base64", "crates/pdf", "crates/csv", "hosts/cli"]
-default-members = ["crates/common", "crates/text", "crates/inspect", "crates/image", "crates/hash", "crates/diff", "crates/encoding", "crates/regex", "crates/markdown", "crates/base64", "crates/pdf", "crates/csv"]
+members = ["crates/common", "crates/text", "crates/inspect", "crates/image", "crates/hash", "crates/diff", "crates/encoding", "crates/regex", "crates/markdown", "crates/base64", "crates/pdf", "crates/csv", "crates/qr", "hosts/cli"]
+default-members = ["crates/common", "crates/text", "crates/inspect", "crates/image", "crates/hash", "crates/diff", "crates/encoding", "crates/regex", "crates/markdown", "crates/base64", "crates/pdf", "crates/csv", "crates/qr"]
 
 [workspace.package]
 version = "0.1.0"
@@ -35,6 +35,13 @@ image = { version = "=0.25.8", default-features = false, features = ["png", "jpe
 lopdf = { version = "0.48", default-features = false }
 # RFC 4180 reader/writer (csv-core state machine); no serde derive is used.
 csv = "1.4"
+# QR encoder only: no "image", "svg", "pic" or "eps" renderers (the qr module writes SVG
+# and PNG itself). Its segment parser is used but Kanji mode is never emitted.
+qrcode = { version = "0.15", default-features = false, features = ["std"] }
+# PNG writer for the qr module (already used by image via the image crate).
+png = "0.18"
+# Test-only QR decoder: every generated symbol is read back.
+rqrr = { version = "0.11", default-features = false }
 serde_json = "1"
 clap = { version = "4.5", features = ["derive"] }
 anyhow = "1"

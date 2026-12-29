@@ -74,6 +74,11 @@ enum Command {
         #[command(subcommand)]
         command: modules::csv::Cmd,
     },
+    /// QR code generation: SVG, PNG, terminal output and symbol info.
+    Qr {
+        #[command(subcommand)]
+        command: modules::qr::Cmd,
+    },
     /// PDF page count, splitting into page ranges and merging.
     Pdf {
         #[command(subcommand)]
@@ -97,6 +102,7 @@ fn run(args: Args) -> anyhow::Result<host::Exit> {
         Command::Markdown { command } => modules::markdown::run(&root, command),
         Command::Base64 { command } => modules::base64::run(&root, command),
         Command::Csv { command } => modules::csv::run(&root, command),
+        Command::Qr { command } => modules::qr::run(&root, command),
         Command::Pdf { command } => modules::pdf::run(&root, command),
     }
 }

@@ -1,0 +1,21 @@
+[package]
+name = "toolkit-qr"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# qrcode builds the symbol (segments, Reed-Solomon, masking); SVG is written by hand and
+# PNG with the png crate (1-bit indexed), so none of qrcode's renderers are compiled.
+[dependencies]
+toolkit-common.workspace = true
+qrcode.workspace = true
+png.workspace = true
+
+[dev-dependencies]
+rqrr.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wit-bindgen.workspace = true

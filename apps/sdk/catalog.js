@@ -35,6 +35,8 @@ const DIFF_ALGORITHMS = ["myers", "patience", "histogram"];
 const REGEX_FLAGS = record("flags", [bool("caseInsensitive"), bool("multiLine"), bool("dotMatchesNewLine")]);
 const DECODE_OPTIONS = record("options", [oneOf("policy", ["strict", "replace"]), oneOf("bom", ["sniff", "remove", "keep"])]);
 const CSV_READ = record("options", [int("delimiter", 1, 127), int("quote", 1, 127), bool("hasHeader"), bool("flexible")]);
+const QR_OPTIONS = record("options", [oneOf("ecLevel", ["low", "medium", "quartile", "high"]), int("minVersion", 1, 40)]);
+const QR_STYLE = record("style", [int("scale", 1, 64), int("quietZone", 0, 16), int("dark", 0, 4294967295), int("light", 0, 4294967295)]);
 const ENCODE_OPTIONS = record("options", [oneOf("policy", ["strict", "question-mark", "html-reference"]), bool("writeBom")]);
 
 function deepFreeze(value) {
@@ -122,6 +124,14 @@ export const MODULES = deepFreeze({
         int("delimiter", 1, 127), oneOf("quoteStyle", ["necessary", "always"]), oneOf("lineEnding", ["lf", "crlf"]),
         bool("formulaSafe"), bool("writeBom"),
       ])],
+    },
+  },
+  qr: {
+    version: "0.1.0", status: "stable", maxBytes: 4096,
+    operations: {
+      encode: [text("text"), QR_OPTIONS],
+      svg: [text("text"), QR_OPTIONS, QR_STYLE],
+      png: [text("text"), QR_OPTIONS, QR_STYLE],
     },
   },
   markdown: {

@@ -1,0 +1,79 @@
+package toolkit:qr@0.1.0;
+
+world qr {
+    export api: interface {
+        // Shared toolkit error shape (identical in every M1+ world; no import).
+        enum error-code {
+            invalid-input,
+            unsupported-format,
+            unsupported-operation,
+            limit-exceeded,
+            malformed-data,
+            integrity-error,
+            encrypted,
+            not-found,
+            internal-error,
+        }
+        record toolkit-error {
+            code: error-code,
+            message: string,
+            offset: option<u32>,
+        }
+
+        /// Share of codewords that can be restored: about 7, 15, 25 and 30 %.
+        enum ec-level {
+            low,
+            medium,
+            quartile,
+            high,
+        }
+        record qr-options {
+            ec-level: ec-level,
+            /// Smallest version (1-40) to use; the text may need a larger one.
+            min-version: u8,
+        }
+        /// Kanji mode is never used: the text's UTF-8 bytes go into byte segments.
+        enum data-mode {
+            numeric,
+            alphanumeric,
+            byte,
+        }
+        record segment {
+            mode: data-mode,
+            /// Input bytes in this segment.
+            bytes: u32,
+        }
+        record qr-matrix {
+            /// 1-40.
+            version: u8,
+            ec-level: ec-level,
+            /// Modules per side without the quiet zone (4 × version + 17).
+            size: u32,
+            /// size × size values, row by row: 1 = dark, 0 = light.
+            modules: list<u8>,
+            segments: list<segment>,
+            /// Bits used by the segments, and data bits the symbol holds.
+            data-bits: u32,
+            capacity-bits: u32,
+        }
+        /// Colors are 0xRRGGBBAA.
+        record style {
+            /// Pixels per module, 1-64.
+            scale: u32,
+            /// Light modules on each side, 0-16 (the standard asks for 4).
+            quiet-zone: u32,
+            /// Must not be fully transparent.
+            dark: u32,
+            /// Fully transparent: no background. Must differ from dark.
+            light: u32,
+        }
+
+        /// Text: UTF-8, 1 byte to 4 KiB, encoded without an ECI header. Too long for a
+        /// version-40 symbol at the chosen level is limit-exceeded.
+        encode: func(text: string, options: qr-options) -> result<qr-matrix, toolkit-error>;
+        /// SVG 1.1 (viewBox in modules, width/height in pixels); deterministic.
+        svg: func(text: string, options: qr-options, style: style) -> result<string, toolkit-error>;
+        /// 1-bit indexed PNG, at most 4096 pixels per edge (limit-exceeded).
+        png: func(text: string, options: qr-options, style: style) -> result<list<u8>, toolkit-error>;
+    }
+}

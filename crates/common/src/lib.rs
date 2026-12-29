@@ -35,6 +35,15 @@ pub const CSV_MAX_ROWS: usize = 1_000_000;
 pub const CSV_MAX_COLUMNS: usize = 10_000;
 /// Rows returned by one preview call.
 pub const CSV_MAX_PREVIEW: u32 = 500;
+/// QR text (UTF-8 bytes). A version-40 symbol holds at most 2,953 bytes, so this only
+/// bounds the work before `limit-exceeded`.
+pub const QR_MAX_INPUT: usize = 4096;
+/// Pixels per module (SVG and PNG).
+pub const QR_MAX_SCALE: u32 = 64;
+/// Light modules on each side.
+pub const QR_MAX_QUIET_ZONE: u32 = 16;
+/// PNG edge in pixels (quiet zone included).
+pub const QR_MAX_EDGE: u32 = 4096;
 pub const PDF_MAX_INPUT: usize = 16 * 1024 * 1024;
 /// All parts produced by one split, together.
 pub const PDF_MAX_OUTPUT: usize = 64 * 1024 * 1024;

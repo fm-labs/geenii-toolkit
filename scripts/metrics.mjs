@@ -99,6 +99,11 @@ const WORKLOADS = {
     run: (api, input) => api.toJson(input, { delimiter: 44, quote: 34, hasHeader: true, flexible: false }, { pretty: false, headerNames: "reject" }),
     input: csvInput,
   },
+  qr: {
+    label: "PNG of a version-40 code (2,300 bytes at M, 8 px per module)",
+    run: (api, input) => api.png(input, { ecLevel: "medium", minVersion: 1 }, { scale: 8, quietZone: 4, dark: 0xff, light: 0xffffffff }),
+    input: () => "x".repeat(2300),
+  },
   pdf: { label: "split a 200-page PDF into one file per page", run: (api, input) => api.split(input, ""), input: pdfInput },
 };
 
@@ -232,6 +237,7 @@ function cliTimings() {
       base64: ["base64", "encode", binFile, "--wrap", "76"],
       pdf: ["pdf", "page-count", pdfFile],
       csv: ["csv", "convert", csvFile, "--to-delimiter", "tab"],
+      qr: ["qr", "svg", "--text", "https://example.com/"],
     };
     // Exit 1 is a negative result (texts differ), not a failure.
     const ok = { diff: [0, 1] };

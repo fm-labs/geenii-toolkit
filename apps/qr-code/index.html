@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>QR code generator · Toolkit</title>
+  <link rel="stylesheet" href="../shared/style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="../"><span class="mark" aria-hidden="true">T<span>.</span></span><span><strong>toolkit</strong><small>geenii · WASM</small></span></a>
+    <nav class="topbar-nav" aria-label="Toolkit"><a class="back" href="../">← All tools</a><span class="connection"><span class="local-dot"></span> On-device</span></nav>
+  </header>
+  <main class="content">
+    <section class="panel" aria-labelledby="title">
+      <div class="panel-head"><div><p class="eyebrow">QR · GENERATE</p><h1 id="title">Make a QR code.</h1><p>Turn a link or any text into a QR code and save it as PNG or SVG.</p></div><span class="module-state" id="module-state">Not loaded</span></div>
+      <div class="work-grid">
+        <div class="card">
+          <div class="card-head"><h2>Content</h2><button class="link-button" id="sample" type="button">Load sample</button></div>
+          <form id="tool-form">
+            <label for="text-input">Text or link</label>
+            <textarea id="text-input" rows="5" spellcheck="false" autocomplete="off" placeholder="https://example.com">https://example.com/</textarea>
+            <div class="form-row">
+              <div><label for="ec-level">Error correction</label><select id="ec-level"><option value="low">Low (~7 %)</option><option value="medium" selected>Medium (~15 %)</option><option value="quartile">Quartile (~25 %)</option><option value="high">High (~30 %)</option></select></div>
+              <div><label for="scale">Pixels per module (PNG)</label><input id="scale" type="number" min="1" max="64" value="8"></div>
+              <div><label for="quiet-zone">Margin (modules)</label><input id="quiet-zone" type="number" min="0" max="16" value="4"></div>
+            </div>
+            <div class="form-row">
+              <div><label for="dark">Dark color</label><input id="dark" class="qr-color" type="color" value="#000000"></div>
+              <div><label for="light">Light color</label><input id="light" class="qr-color" type="color" value="#ffffff"></div>
+              <div><label for="min-version">Minimum size (version)</label><input id="min-version" type="number" min="1" max="40" value="1"></div>
+            </div>
+            <fieldset class="checks qr-checks"><label><input type="checkbox" id="transparent"> Transparent background</label></fieldset>
+            <div class="actions"><button type="submit" class="primary">Generate <span aria-hidden="true">→</span></button><button type="button" class="cancel" id="cancel" hidden>Cancel</button></div>
+            <p class="hint">Up to 2,953 bytes of text at Low, 1,273 at High; digits and upper-case text fit more. Higher error correction makes a larger code that still reads when partly covered or damaged. Text is stored as UTF-8. Keep a margin of 4 modules and dark modules on a light background: some scanners cannot read anything else.</p>
+          </form>
+        </div>
+        <div class="card result-card">
+          <div class="card-head"><h2>Result</h2><button class="link-button" id="copy" type="button" hidden>Copy SVG</button></div>
+          <div id="result" class="results" aria-live="polite"><div class="empty"><span class="empty-icon">QR</span><strong>The QR code appears here</strong><p>Enter text or a link and generate.</p></div></div>
+        </div>
+      </div>
+    </section>
+    <footer>geenii-toolkit <span>qr@0.1.0</span> <span>•</span> Rust + WebAssembly <span>•</span> No uploads</footer>
+  </main>
+</body>
+</html>

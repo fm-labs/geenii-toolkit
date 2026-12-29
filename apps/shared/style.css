@@ -145,3 +145,11 @@ a { color: inherit; }
 .csv-index { color: var(--muted); min-width: 0 !important; }
 .csv-missing { background: #f6f6f2; }
 .csv-extra { background: #fff6e0; }
+/* qr-code */
+.qr-color { width: 100%; height: 42px; padding: 3px; border: 1px solid #d5dfd6; border-radius: 7px; background: #fbfcfb; }
+.qr-color:disabled { opacity: .4; }
+.qr-checks { margin-top: 14px; }
+.qr-frame { display: flex; justify-content: center; margin-bottom: 14px; }
+.qr-preview { display: block; max-width: 100%; width: 320px; height: auto; image-rendering: pixelated; border: 1px solid var(--border); border-radius: 6px; }
+.qr-transparent { background: repeating-conic-gradient(#e8ece9 0 25%, #fff 0 50%) 0 0 / 16px 16px; }
+.qr-downloads { margin-top: 14px; }

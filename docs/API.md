@@ -199,6 +199,25 @@ Rewrites every record, the header too. `output`: `delimiter` (1–127, not CR, L
 
 CLI: `toolkit csv inspect|preview|to-json|convert FILE` with `-d/--delimiter` (a character or `comma`, `semicolon`, `tab`, `pipe`, `space`), `--quote`, `--no-header`, `--flexible`; `preview [--start N] [--rows N]` and `inspect` print JSON; `to-json [--pretty] [--rename-headers] [-o OUT]`; `convert [--to-delimiter D] [--always-quote] [--crlf] [--formula-safe] [--bom] [-o OUT]`.
 
+## qr@0.1.0
+
+QR code (ISO/IEC 18004 Model 2, versions 1–40) generation via the `qrcode` crate (no renderers; SVG and PNG are written by the module). Text is UTF-8, 1 byte to 4 KiB (empty is `invalid-input`, larger is `limit-exceeded`). It is split into numeric, alphanumeric and byte segments; Kanji mode is never used (the `qrcode` crate's own segmentation would put UTF-8 byte pairs that look like Shift JIS, e.g. "日本", into Kanji mode and readers would show other characters). No ECI header is written: readers detect UTF-8, as with other common generators. Text that does not fit version 40 at the chosen level is `limit-exceeded` (byte-mode capacity: L 2,953, M 2,331, Q 1,663, H 1,273 bytes).
+
+`qr-options`: `ecLevel` `low` | `medium` | `quartile` | `high` (about 7/15/25/30 % restorable); `minVersion` 1–40 (the smallest version that fits and is at least this is used; otherwise `invalid-input`).
+
+`style`: `scale` pixels per module (1–64), `quietZone` light modules per side (0–16; scanners expect 4), `dark` and `light` colors as `0xRRGGBBAA`. `dark` must not be fully transparent and must differ from `light`; a fully transparent `light` means no background (all `invalid-input`).
+
+`encode(text, options) -> result<qr-matrix, toolkit-error>`
+`{version, ecLevel, size, modules, segments: [{mode, bytes}], dataBits, capacityBits}`: `size` = 4 × version + 17 (no quiet zone); `modules` is `size × size` bytes row by row, 1 = dark.
+
+`svg(text, options, style) -> result<string, toolkit-error>`
+SVG 1.1: `viewBox` in modules (quiet zone included), `width`/`height` = modules × scale, `shape-rendering="crispEdges"`, an optional background `<rect>` and one `<path>` of horizontal runs. Translucent colors use `fill-opacity`. Deterministic, ends with a newline.
+
+`png(text, options, style) -> result<list<u8>, toolkit-error>`
+1-bit indexed PNG (palette light, dark; a `tRNS` chunk only for translucent colors), at most 4,096 pixels per edge (`limit-exceeded`). Deterministic.
+
+CLI: `toolkit qr info|svg|png|terminal [FILE | --text TEXT]` with `-e/--ec low|medium|quartile|high` (default medium) and `--min-version N`. A file or stdin (`-`) loses one trailing line break; `--text` is used as given. `info` prints the matrix fields (without `modules`) as JSON. `svg`/`png` take `--scale N` (8), `--quiet-zone N` (4), `--dark COLOR` (`#000000`), `--light COLOR` (`#ffffff`; colors are `#rgb`, `#rrggbb`, `#rrggbbaa` or `transparent`) and `-o OUT` (default stdout, never overwrites). `terminal` prints the code with half-block characters and a 2-module margin, light modules as blocks (dark terminals); `--invert` draws dark modules as blocks.
+
 ## pdf@0.2.0
 
 Page count, splitting and merging (0.2.0 added `merge`), built on `lopdf` 0.48 (no default features: no threads, no system clock). Input at most 16 MiB; a document with more than 20,000 objects is `limit-exceeded`, and so is a compressed object or cross-reference stream that expands beyond 64 MiB while loading. Input without `%PDF-` in its first 1024 bytes is `unsupported-format`; a file that cannot be parsed, or has no pages, is `malformed-data`. Encrypted PDFs (even ones that open without a password) are `encrypted`: there is no password support. Nothing is rendered and no PDF scripts run.
@@ -238,4 +257,4 @@ Results go to stdout; diagnostics and warnings (e.g. replacement counts) go to s
 
 ## Versioning
 
-text, inspect and image are at 0.2.0 (0.2.0 changed their error type: a breaking change, so they got a new version and deployment folder); markdown is at 0.2.0 (added `toc`); pdf is at 0.2.0 (added `merge`); the other modules (including base64 and csv) are at 0.1.0. Each module's version must agree in four places: `catalog.js`, the WIT `package` line, the crate's Cargo version and `VERSION` in `hosts/cli/src/modules/<module>.rs`. `pnpm run build` refuses to build when they differ (`scripts/versions.mjs`), and `tests/host.test.mjs` checks the same. An exported interface change requires coordinated WIT, host and guest updates, a new semver version and release path. Do not mutate a published immutable release.
+text, inspect and image are at 0.2.0 (0.2.0 changed their error type: a breaking change, so they got a new version and deployment folder); markdown is at 0.2.0 (added `toc`); pdf is at 0.2.0 (added `merge`); the other modules (including base64, csv and qr) are at 0.1.0. Each module's version must agree in four places: `catalog.js`, the WIT `package` line, the crate's Cargo version and `VERSION` in `hosts/cli/src/modules/<module>.rs`. `pnpm run build` refuses to build when they differ (`scripts/versions.mjs`), and `tests/host.test.mjs` checks the same. An exported interface change requires coordinated WIT, host and guest updates, a new semver version and release path. Do not mutate a published immutable release.

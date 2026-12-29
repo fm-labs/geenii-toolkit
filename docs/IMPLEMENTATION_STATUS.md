@@ -4,6 +4,16 @@ Running work log for the expansion roadmap in `expansion-plan.md`. Newest milest
 
 ---
 
+## qr@0.1.0: `qr-code` tool (2026-12-29)
+
+New module `crates/qr` (`toolkit:qr@0.1.0`), CLI `toolkit qr info|svg|png|terminal` and microapp `apps/qr-code/` ("QR code generator" on the start page). TODO item "QR Code generator tool".
+
+- **Contract.** `encode` (module matrix + version, segments, capacity), `svg`, `png` (see docs/API.md). Limits in `toolkit-common`: `QR_MAX_INPUT` 4 KiB (above the 2,953-byte version-40 capacity, so it only bounds work), `QR_MAX_SCALE` 64, `QR_MAX_QUIET_ZONE` 16, `QR_MAX_EDGE` 4,096 px (PNG). Catalog `maxBytes` 4096.
+- **Dependencies.** `qrcode` 0.15 with `default-features = false, features = ["std"]` (no image/SVG/PIC/EPS renderers); `png` 0.18 (already in the lock through `image`) for 1-bit indexed output; `rqrr` 0.11 (no default features) as a dev-dependency only. Component 171 KiB, no imports.
+- **Decisions.** Segmentation is done in the module with `qrcode`'s `Parser`/`Optimizer`, mapping Kanji segments to byte: `qrcode`'s own choice would encode UTF-8 such as "日本" in Kanji mode and readers would decode other characters (covered by a round-trip test). No ECI header (most generators omit it; readers detect UTF-8). Versions are tried from `minVersion` up, so a fixed minimum size is possible. SVG is one path of horizontal runs in module units; PNG is 1-bit indexed with `tRNS` only when a color is translucent. The CLI strips one trailing line break from file/stdin input (`echo … |`), not from `--text`. The microapp warns about margins under 4 modules, inverted colors and low contrast (WCAG ratio < 4), but still generates.
+- **Verified.** `cargo fmt --check`; `cargo clippy --workspace --all-targets -- -D warnings` and wasm32 clippy for `toolkit-qr`; `cargo test --workspace` (qr: 8 tests; every generated symbol, in all four levels, Latin/emoji/Japanese/numeric/alphanumeric/mixed text, from the matrix and from decoded PNGs, is read back with the independent `rqrr` decoder; exact version-40 capacity per level; minimum version; SVG run sums; PNG palette/tRNS/odd scales; style validation and the edge limit); `pnpm run build` (all modules); `test:host` (9), `test:wasm` (14), `test:cli` (17), `test:browser` (16 per browser, Chromium and Firefox); `pnpm run metrics` (qr: 171 KiB component, 80 KiB brotli; PNG of a version-40 code ≈ 11 ms warm; `toolkit qr svg` 17 ms).
+- **Not covered.** No MCP tool; no Micro QR, structured append, ECI or Kanji mode; no logo overlay; no QR decoding (reading codes from images).
+
 ## pdf@0.2.0: `pdf-merge` tool (2026-12-29)
 
 New `merge` operation in `crates/pdf` (module bumped to 0.2.0, new release folder `pdf/0.2.0`), CLI `toolkit pdf merge` and microapp `apps/pdf-merge/` ("Merge PDFs" on the start page). Second and last item of the PDF TODO list.

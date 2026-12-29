@@ -9,6 +9,7 @@ pub mod image;
 pub mod inspect;
 pub mod markdown;
 pub mod pdf;
+pub mod qr;
 pub mod regex;
 pub mod text;
 
