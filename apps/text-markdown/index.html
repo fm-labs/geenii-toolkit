@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Markdown preview · Toolkit</title>
+  <link rel="stylesheet" href="../shared/style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="../"><span class="mark" aria-hidden="true">T<span>.</span></span><span><strong>toolkit</strong><small>geenii · WASM</small></span></a>
+    <nav class="topbar-nav" aria-label="Toolkit"><a class="back" href="../">← All tools</a><span class="connection"><span class="local-dot"></span> On-device</span></nav>
+  </header>
+  <main class="content">
+    <section class="panel" aria-labelledby="title">
+      <div class="panel-head"><div><p class="eyebrow">MARKDOWN · PREVIEW &amp; CHECK</p><h1 id="title">Preview and check Markdown.</h1><p>Render Markdown to safe HTML, see its outline, and find links whose references are missing.</p></div><span class="module-state" id="module-state">Not loaded</span></div>
+      <div class="work-grid">
+        <div class="card">
+          <div class="card-head"><h2>Markdown</h2><button class="link-button" id="sample" type="button">Load sample</button></div>
+          <form id="tool-form">
+            <label for="text-input">Markdown text</label>
+            <textarea id="text-input" rows="14" spellcheck="false" placeholder="# Title…"></textarea>
+            <div class="form-row">
+              <div><label for="raw-html">Raw HTML in the text</label><select id="raw-html"><option value="escape">Show as text</option><option value="drop">Remove</option></select></div>
+              <div><label for="dialect">Dialect</label><select id="dialect"><option value="gfm">GitHub-flavored</option><option value="commonmark">CommonMark only</option></select></div>
+            </div>
+            <div class="actions"><button type="submit" class="primary">Render <span aria-hidden="true">→</span></button><button type="button" class="cancel" id="cancel" hidden>Cancel</button></div>
+            <p class="hint">The preview never runs scripts or raw HTML, and blocks links such as <code>javascript:</code>. Images only load from this site or <code>data:</code> URLs.</p>
+          </form>
+        </div>
+        <div class="card result-card">
+          <div class="card-head"><h2>Result</h2><button class="link-button" id="copy" type="button" hidden>Copy HTML</button></div>
+          <div id="result" class="results" aria-live="polite"><div class="empty"><span class="empty-icon">#</span><strong>The preview appears here</strong><p>Paste Markdown and render it.</p></div></div>
+        </div>
+      </div>
+    </section>
+    <footer>geenii-toolkit <span>markdown@0.1.0</span> <span>•</span> Rust + WebAssembly <span>•</span> No uploads</footer>
+  </main>
+</body>
+</html>

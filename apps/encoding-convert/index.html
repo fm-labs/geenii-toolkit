@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Convert text encoding · Toolkit</title>
+  <link rel="stylesheet" href="../shared/style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="../"><span class="mark" aria-hidden="true">T<span>.</span></span><span><strong>toolkit</strong><small>geenii · WASM</small></span></a>
+    <nav class="topbar-nav" aria-label="Toolkit"><a class="back" href="../">← All tools</a><span class="connection"><span class="local-dot"></span> On-device</span></nav>
+  </header>
+  <main class="content">
+    <section class="panel" aria-labelledby="title">
+      <div class="panel-head"><div><p class="eyebrow">ENCODING · CONVERT</p><h1 id="title">Fix a file's character encoding.</h1><p>Read text saved in a legacy encoding (Windows-1252, Shift_JIS, UTF-16, …) and save it as UTF-8 or another encoding.</p></div><span class="module-state" id="module-state">Not loaded</span></div>
+      <div class="work-grid">
+        <div class="card">
+          <div class="card-head"><h2>Text file</h2><button id="sample" type="button" class="link-button">Use sample</button></div>
+          <form id="tool-form">
+            <label class="file-drop" for="file-input"><span class="file-icon" aria-hidden="true">Aä</span><strong>Choose or drop a text file</strong><span>Up to 16 MiB</span><input id="file-input" type="file"></label>
+            <p class="file-name" id="file-name">No file selected</p>
+            <div class="form-row">
+              <div><label for="from">File is in</label><select id="from"></select></div>
+              <div><label for="to">Save as</label><select id="to"></select></div>
+            </div>
+            <div class="form-row">
+              <div><label for="decode-policy">Invalid bytes</label><select id="decode-policy"><option value="strict">Stop with an error</option><option value="replace">Replace with �</option></select></div>
+              <div><label for="encode-policy">Characters the target lacks</label><select id="encode-policy"><option value="strict">Stop with an error</option><option value="question-mark">Replace with ?</option><option value="html-reference">Write &amp;#NNNN;</option></select></div>
+            </div>
+            <fieldset class="checks">
+              <label><input type="checkbox" id="sniff-bom" checked> A byte-order mark (BOM) in the file decides the encoding</label>
+              <label><input type="checkbox" id="write-bom"> Write a BOM (UTF-8 and UTF-16 only)</label>
+            </fieldset>
+            <div class="actions"><button type="submit" class="primary">Convert <span aria-hidden="true">→</span></button><button type="button" class="cancel" id="cancel" hidden>Cancel</button></div>
+            <p class="hint">Encodings are not guessed: if the preview looks wrong, pick another source encoding. Labels follow the WHATWG Encoding Standard, where “Latin-1” and “ASCII” mean Windows-1252.</p>
+          </form>
+        </div>
+        <div class="card result-card">
+          <div class="card-head"><h2>Result</h2><button class="link-button" id="copy" type="button" hidden>Copy text</button></div>
+          <div id="result" class="results" aria-live="polite"><div class="empty"><span class="empty-icon">Aä</span><strong>The converted text appears here</strong><p>Choose a file and its encoding.</p></div></div>
+        </div>
+      </div>
+    </section>
+    <footer>geenii-toolkit <span>encoding@0.1.0</span> <span>•</span> Rust + WebAssembly <span>•</span> No uploads</footer>
+  </main>
+</body>
+</html>

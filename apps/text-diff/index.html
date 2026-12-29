@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Compare text · Toolkit</title>
+  <link rel="stylesheet" href="../shared/style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="../"><span class="mark" aria-hidden="true">T<span>.</span></span><span><strong>toolkit</strong><small>geenii · WASM</small></span></a>
+    <nav class="topbar-nav" aria-label="Toolkit"><a class="back" href="../">← All tools</a><span class="connection"><span class="local-dot"></span> On-device</span></nav>
+  </header>
+  <main class="content">
+    <section class="panel" aria-labelledby="title">
+      <div class="panel-head"><div><p class="eyebrow">DIFF · COMPARE</p><h1 id="title">See what changed.</h1><p>Line or word differences between two texts, or a unified diff you can apply with <code>patch</code>.</p></div><span class="module-state" id="module-state">Not loaded</span></div>
+      <div class="work-grid">
+        <div class="card">
+          <div class="card-head"><h2>Texts</h2><button class="link-button" id="sample" type="button">Load sample</button></div>
+          <form id="tool-form">
+            <label for="old-text">Original</label>
+            <textarea id="old-text" rows="8" spellcheck="false" placeholder="Paste the original text…"></textarea>
+            <label for="new-text">Changed</label>
+            <textarea id="new-text" rows="8" spellcheck="false" placeholder="Paste the changed text…"></textarea>
+            <div class="form-row">
+              <div><label for="view">Show</label><select id="view"><option value="line">Changed lines</option><option value="word">Changed words</option><option value="unified">Unified diff</option></select></div>
+              <div><label for="algorithm">Algorithm</label><select id="algorithm"><option value="myers">Myers</option><option value="patience">Patience</option><option value="histogram">Histogram</option></select></div>
+            </div>
+            <fieldset class="checks"><label><input type="checkbox" id="ignore-cr"> Treat Windows (CRLF) and Unix (LF) line ends as equal</label></fieldset>
+            <div class="actions"><button type="submit" class="primary">Compare <span aria-hidden="true">→</span></button><button type="button" class="cancel" id="cancel" hidden>Cancel</button></div>
+            <p class="hint">UTF-8 · up to 4 MiB for both texts together. Long unchanged stretches are collapsed.</p>
+          </form>
+        </div>
+        <div class="card result-card">
+          <div class="card-head"><h2>Differences</h2><button class="link-button" id="copy" type="button" hidden>Copy</button></div>
+          <div id="result" class="results" aria-live="polite"><div class="empty"><span class="empty-icon">±</span><strong>Differences appear here</strong><p>Paste two texts and compare them.</p></div></div>
+        </div>
+      </div>
+    </section>
+    <footer>geenii-toolkit <span>diff@0.1.0</span> <span>•</span> Rust + WebAssembly <span>•</span> No uploads</footer>
+  </main>
+</body>
+</html>

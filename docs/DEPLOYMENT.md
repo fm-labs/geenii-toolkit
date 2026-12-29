@@ -8,12 +8,12 @@ After `pnpm build`:
 dist/
   manifest.json                       canonical + browser SHA-256 and sizes
   components/
-    text/0.1.0/text.wasm              canonical WIT component for Wasmtime
-    text/0.1.0/contract.wit
-    inspect/0.1.0/inspect.wasm
-    inspect/0.1.0/contract.wit
-    image/0.1.0/image.wasm
-    image/0.1.0/contract.wit
+    text/0.2.0/text.wasm              canonical WIT component for Wasmtime
+    text/0.2.0/contract.wit
+    inspect/0.2.0/inspect.wasm
+    inspect/0.2.0/contract.wit
+    image/0.2.0/image.wasm
+    image/0.2.0/contract.wit
   web/
     index.html                       launcher for the microapps
     sdk/                             sdk.js, catalog.js, module-worker.js
@@ -24,13 +24,13 @@ dist/
     image-resize/
     modules/
       manifest.json                  generated browser file hashes
-      text/0.1.0/
+      text/0.2.0/
         text.js                      Jco-generated entrypoint
         *.wasm                       generated browser core modules
         *.d.ts                       generated type declarations, if emitted
         package.json                 per-module npm metadata
-      inspect/0.1.0/...
-      image/0.1.0/...
+      inspect/0.2.0/...
+      image/0.2.0/...
 ```
 
 Jco output file names can vary by version. Publish entire directories, not only one guessed .wasm blob. The manifest contains byte sizes and SHA-256 for all generated module files. It is an inventory/integrity aid, not a signed manifest or automatic browser integrity check.
@@ -54,7 +54,7 @@ Cache published versioned directories with Cache-Control: public, max-age=315360
 Each generated browser directory includes a package.json with a placeholder scope and private:true to prevent accidental publication.
 
 ```sh
-cd dist/web/modules/text/0.1.0
+cd dist/web/modules/text/0.2.0
 npm pack
 ```
 

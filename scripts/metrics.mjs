@@ -32,6 +32,15 @@ function bytesInput() {
   for (let i = 0; i < out.length; i++) { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; out[i] = x & 0xff; }
   return out;
 }
+// ≈1 MiB "new" text: every 50th line of textInput() changed.
+function editedText() {
+  return textInput().split("\n").map((l, i) => (i % 50 === 7 ? l.replace("quick", "slow") : l)).join("\n");
+}
+function markdownInput() {
+  const section = "## Section\n\nSome *emphasis*, a [link](https://example.com) and `code`. Grüße 👩‍💻\n\n- [x] done\n- [ ] todo\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```rust\nfn main() {}\n```\n\n";
+  return section.repeat(Math.ceil(1024 * 1024 / Buffer.byteLength(section)));
+}
+const F = { caseInsensitive: false, multiLine: false, dotMatchesNewLine: false };
 const WORKLOADS = {
   text: { label: "analyze ≈1 MiB text, top 10", run: (api, input) => api.analyze(input, 10), input: textInput },
   inspect: { label: "file() on 16 MiB", run: (api, input) => api.file(input), input: bytesInput },
@@ -41,6 +50,19 @@ const WORKLOADS = {
     run: (api, input) => api.convert(input, "jpeg", 85),
     input: api => api.resize(new Uint8Array(readFileSync(join(root, "examples/sample.png"))), 1920, 1080, "png", 85),
   },
+  hash: { label: "SHA-256 + BLAKE3 of 16 MiB, one pass", run: (api, input) => api.digestMany(input, ["sha256", "blake3"]), input: bytesInput },
+  diff: {
+    label: "line compare ≈1 MiB vs edited copy (Myers)",
+    run: (api, [a, b]) => api.compare(a, b, { granularity: "line", algorithm: "myers", ignoreCr: false, maxRuns: 2000 }),
+    input: () => [textInput(), editedText()],
+  },
+  encoding: {
+    label: "decode ≈1 MiB windows-1252",
+    run: (api, input) => api.decode(input, "windows-1252", { policy: "strict", bom: "sniff" }),
+    input: api => api.encode(textInput(), "windows-1252", { policy: "html-reference", writeBom: false }).bytes,
+  },
+  regex: { label: "find (\\p{L}+) (\\p{L}+) in ≈1 MiB, 2000 listed", run: (api, input) => api.find(input, "(\\p{L}+) (\\p{L}+)", F, 2000), input: textInput },
+  markdown: { label: "toHtml ≈1 MiB Markdown (GFM)", run: (api, input) => api.toHtml(input, { rawHtml: "escape", gfm: true }), input: markdownInput },
 };
 
 // --- child mode: one fresh process per module so "cold" really is cold -----
@@ -51,7 +73,7 @@ if (args[0] === "--child") {
   const { api } = await import(entry);
   const init = performance.now() - t0;
   const w = WORKLOADS[name];
-  const input = name === "image" ? w.input(api) : w.input();
+  const input = w.input(api);
   const t1 = performance.now();
   w.run(api, input);
   const first = performance.now() - t1;
@@ -151,21 +173,31 @@ function cliTimings() {
   const dir = mkdtempSync(join(tmpdir(), "toolkit-metrics-"));
   try {
     const textFile = join(dir, "input.txt"), binFile = join(dir, "input.bin");
+    const editedFile = join(dir, "edited.txt"), mdFile = join(dir, "input.md");
     writeFileSync(textFile, textInput());
     writeFileSync(binFile, bytesInput());
+    writeFileSync(editedFile, editedText());
+    writeFileSync(mdFile, markdownInput());
     const components = join(root, "dist/components");
     const cases = {
       text: ["text", "analyze", textFile, "--top", "10"],
       inspect: ["inspect", "file", binFile],
       image: ["image", "convert", join(root, "examples/sample.png"), "--format", "jpeg", "-o", "-"],
+      hash: ["hash", "digest", binFile, "-a", "sha256", "-a", "blake3"],
+      diff: ["diff", "compare", textFile, editedFile],
+      encoding: ["encoding", "transcode", textFile, "--from", "utf-8", "--to", "utf-16le"],
+      regex: ["regex", "find", textFile, "-p", "(\\p{L}+) (\\p{L}+)"],
+      markdown: ["markdown", "html", mdFile],
     };
+    // Exit 1 is a negative result (texts differ), not a failure.
+    const ok = { diff: [0, 1] };
     const result = {};
     for (const [module, cmd] of Object.entries(cases)) {
       const runs = [];
       for (let i = 0; i < 3; i++) {
         const t = performance.now();
         const r = spawnSync(binary, ["--components", components, ...cmd], { maxBuffer: 64 * 1024 * 1024 });
-        if (r.status !== 0) return { skipped: module + " failed: " + r.stderr };
+        if (!(ok[module] ?? [0]).includes(r.status)) return { skipped: module + " failed: " + r.stderr };
         runs.push(performance.now() - t);
       }
       // Each invocation compiles the component with Cranelift (no compilation cache yet).

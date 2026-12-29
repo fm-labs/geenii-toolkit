@@ -1,0 +1,93 @@
+package toolkit:markdown@0.1.0;
+
+world markdown {
+    export api: interface {
+        // Shared toolkit error shape (identical in every M1+ world; no import).
+        enum error-code {
+            invalid-input,
+            unsupported-format,
+            unsupported-operation,
+            limit-exceeded,
+            malformed-data,
+            integrity-error,
+            encrypted,
+            not-found,
+            internal-error,
+        }
+        record toolkit-error {
+            code: error-code,
+            message: string,
+            offset: option<u32>,
+        }
+
+        /// Line numbers are 1-based; offsets are UTF-8 byte offsets.
+        record heading {
+            level: u8,
+            text: string,
+            line: u32,
+        }
+        enum link-kind {
+            inline,
+            reference,
+            autolink,
+            email,
+        }
+        record link {
+            url: string,
+            title: string,
+            kind: link-kind,
+            image: bool,
+            line: u32,
+        }
+        record code-block {
+            /// Info string of a fenced block (first word); none for indented blocks.
+            language: option<string>,
+            lines: u32,
+            line: u32,
+        }
+        record undefined-reference {
+            /// The label as written, e.g. "docs" in [text][docs].
+            label: string,
+            offset: u32,
+            line: u32,
+        }
+        record markdown-info {
+            words: u32,
+            headings: list<heading>,
+            links: list<link>,
+            code-blocks: list<code-block>,
+            undefined-references: list<undefined-reference>,
+            tasks-total: u32,
+            tasks-done: u32,
+            tables: u32,
+            raw-html: u32,
+            /// A list above hit the 2000-entry cap; counts stay exact.
+            truncated: bool,
+        }
+        enum raw-html-policy {
+            /// Raw HTML is shown as text.
+            escape,
+            /// Raw HTML is removed.
+            drop,
+        }
+        record render-options {
+            raw-html: raw-html-policy,
+            /// Tables, strikethrough, task lists and footnotes (GitHub-flavored).
+            gfm: bool,
+        }
+        record render-result {
+            /// Body HTML; never contains raw HTML from the input, scripts or style
+            /// attributes (table column alignment is not rendered).
+            html: string,
+            /// Raw HTML pieces escaped or dropped.
+            raw-html: u32,
+            /// Link/image URLs with a disallowed scheme, replaced by "#" (links) or "" (images).
+            blocked-urls: u32,
+        }
+
+        /// Input at most 4 MiB. CommonMark plus the GFM extensions.
+        analyze: func(input: string) -> result<markdown-info, toolkit-error>;
+        /// Allowed URLs: relative, #fragment, http, https, mailto; data:image/(png|gif|jpeg|webp) for images.
+        to-html: func(input: string, options: render-options) -> result<render-result, toolkit-error>;
+    }
+}

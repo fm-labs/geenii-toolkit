@@ -1,7 +1,25 @@
-package toolkit:text@0.1.0;
+package toolkit:text@0.2.0;
 
 world text {
     export api: interface {
+        // Shared toolkit error shape (identical in every M1+ world; no import).
+        enum error-code {
+            invalid-input,
+            unsupported-format,
+            unsupported-operation,
+            limit-exceeded,
+            malformed-data,
+            integrity-error,
+            encrypted,
+            not-found,
+            internal-error,
+        }
+        record toolkit-error {
+            code: error-code,
+            message: string,
+            offset: option<u32>,
+        }
+
         record word-count {
             word: string,
             count: u32,
@@ -19,7 +37,7 @@ world text {
             nfc,
             nfkc,
         }
-        analyze: func(input: string, top: u32) -> result<analysis, string>;
-        normalize: func(input: string, form: normalization) -> result<string, string>;
+        analyze: func(input: string, top: u32) -> result<analysis, toolkit-error>;
+        normalize: func(input: string, form: normalization) -> result<string, toolkit-error>;
     }
 }

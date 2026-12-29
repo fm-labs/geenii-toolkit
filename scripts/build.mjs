@@ -1,23 +1,47 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, cpSync, rmSync, existsSync, readFileSync, writeFileSync, readdirSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { join, relative } from "node:path";
+import { join, relative, resolve } from "node:path";
+import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { MODULES } from "../apps/sdk/catalog.js";
+import { MODULES, cratePackage } from "../apps/sdk/catalog.js";
+import { checkVersions } from "./versions.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 process.chdir(root);
+// Usage: build.mjs [--all | <module>...]
+//   no arguments / --all   every stable module
+//   <module>...            exactly these (the only way to build an experimental module)
 // pnpm forwards a literal "--" (`pnpm run build -- text`); ignore it.
 const requested = process.argv.slice(2).filter(arg => arg !== "--");
-const names = requested.length ? [...new Set(requested)] : Object.keys(MODULES);
-for (const name of names) if (!Object.hasOwn(MODULES, name)) {
-  console.error("Unknown module: " + name + "; choose text, inspect or image.");
+const stable = Object.keys(MODULES).filter(name => MODULES[name].status === "stable");
+const explicit = requested.filter(arg => arg !== "--all");
+if (explicit.length && requested.includes("--all")) {
+  console.error("Use either --all or module names, not both.");
   process.exit(2);
 }
-function command(program, args, { capture = false, shell = false } = {}) {
+const names = explicit.length ? [...new Set(explicit)] : stable;
+for (const name of names) {
+  if (!Object.hasOwn(MODULES, name)) {
+    console.error("Unknown module: " + name + "; choose from: " + Object.keys(MODULES).join(", ") + ".");
+    process.exit(2);
+  }
+  if (MODULES[name].status === "blocked") {
+    console.error("Module " + name + " is blocked (see docs/IMPLEMENTATION_STATUS.md) and is not built.");
+    process.exit(2);
+  }
+}
+// Catalog, WIT package, Cargo package and CLI must agree before anything is built.
+const versionProblems = checkVersions(root);
+if (versionProblems.length) {
+  console.error("Version mismatch:\n  " + versionProblems.join("\n  "));
+  process.exit(2);
+}
+function command(program, args, { capture = false, shell = false, env } = {}) {
   console.log("$ " + program + " " + args.join(" "));
   const result = spawnSync(program, args, {
     encoding: "utf8", stdio: capture ? ["ignore", "pipe", "inherit"] : "inherit", shell,
+    env: env ? { ...process.env, ...env } : process.env,
   });
   if (result.error) throw new Error(program + ": " + result.error.message + ". See README prerequisites.");
   if (result.status !== 0) throw new Error(program + " failed (exit " + result.status + ")");
@@ -34,7 +58,32 @@ function filesIn(dir) {
 try {
   // Ensure tools exist before mutating distribution directories.
   command("cargo", ["--version"]);
+  // A rustc that is not rustup's proxy (e.g. Homebrew's, earlier on PATH) ignores
+  // rust-toolchain.toml and usually has no wasm32 standard library: say so up front
+  // instead of failing with "can't find crate for `core`" in every dependency.
+  const libdir = command("rustc", ["--print", "target-libdir", "--target", "wasm32-unknown-unknown"], { capture: true }).trim();
+  if (!existsSync(libdir) || !readdirSync(libdir).some(f => f.startsWith("libcore-"))) {
+    const which = spawnSync(process.platform === "win32" ? "where" : "which", ["rustc"], { encoding: "utf8" }).stdout.trim().split("\n")[0];
+    throw new Error(`rustc (${which}) has no wasm32-unknown-unknown standard library. Use rustup's toolchain ` +
+      "(put ~/.cargo/bin first on PATH so rust-toolchain.toml applies) and run: rustup target add wasm32-unknown-unknown");
+  }
   command("wasm-tools", ["--version"]);
+  // Panic locations embed source paths. Map the machine-specific prefixes (Cargo home with
+  // its registry, and this checkout) to fixed ones, so components are identical whoever
+  // builds them and do not leak the builder's home directory. Only the wasm32 build gets
+  // these flags (CARGO_ENCODED_RUSTFLAGS: \x1f-separated, paths may contain spaces).
+  // With the rust-src component installed, std generics instantiated in our crates carry the
+  // local sysroot path instead of rustc's usual /rustc/<commit> prefix; map that back too.
+  const cargoHome = resolve(process.env.CARGO_HOME || join(homedir(), ".cargo"));
+  const sysroot = command("rustc", ["--print", "sysroot"], { capture: true }).trim();
+  const commit = /^commit-hash: (\S+)/m.exec(command("rustc", ["-vV"], { capture: true }))?.[1];
+  const wasmEnv = {
+    CARGO_ENCODED_RUSTFLAGS: [
+      "--remap-path-prefix=" + cargoHome + "=/cargo",
+      "--remap-path-prefix=" + resolve(root) + "=/toolkit",
+      ...(commit ? ["--remap-path-prefix=" + join(sysroot, "lib/rustlib/src/rust") + "=/rustc/" + commit] : []),
+    ].join("\x1f"),
+  };
   const jco = process.platform === "win32" ? "jco.cmd" : "jco";
   const jcoOpts = { shell: process.platform === "win32" };
   command(jco, ["--version"], jcoOpts);
@@ -51,8 +100,9 @@ try {
     const componentDir = join("dist", "components", name, version);
     const webDir = join("dist", "web", "modules", name, version);
     const component = join(componentDir, name + ".wasm");
-    const core = join("target", "wasm32-unknown-unknown", "release", "toolkit_" + name + ".wasm");
-    command("cargo", ["build", "--release", "--target", "wasm32-unknown-unknown", "-p", "toolkit-" + name]);
+    const pkg = cratePackage(name);
+    const core = join("target", "wasm32-unknown-unknown", "release", pkg.replaceAll("-", "_") + ".wasm");
+    command("cargo", ["build", "--release", "--target", "wasm32-unknown-unknown", "-p", pkg], { env: wasmEnv });
     // Stage first; do not destroy a previous working release if Jco fails.
     const stage = join("dist", ".stage-" + name);
     rmSync(stage, { recursive: true, force: true });
@@ -61,7 +111,16 @@ try {
     mkdirSync(stageComponent, { recursive: true });
     mkdirSync(stageWeb, { recursive: true });
     const stagedWasm = join(stageComponent, name + ".wasm");
-    command("wasm-tools", ["component", "new", core, "-o", stagedWasm]);
+    // The "name" section (function names for stack traces) contains Cargo's crate hashes,
+    // which depend on the build host; without it, Linux, macOS and Docker builds are
+    // byte-identical (and ~10% smaller). Panic messages keep their text and file:line.
+    // TOOLKIT_KEEP_NAMES=1 keeps the names for debugging.
+    let coreInput = core;
+    if (process.env.TOOLKIT_KEEP_NAMES !== "1") {
+      coreInput = join(stage, name + ".core-stripped.wasm");
+      command("wasm-tools", ["strip", "--delete", "name", core, "-o", coreInput]);
+    }
+    command("wasm-tools", ["component", "new", coreInput, "-o", stagedWasm]);
     command("wasm-tools", ["validate", stagedWasm]);
     const wit = command("wasm-tools", ["component", "wit", stagedWasm], { capture: true });
     if (/^\s*import\s/m.test(wit)) throw new Error(name + " unexpectedly imports host capabilities");
@@ -96,8 +155,8 @@ try {
       relative(browserRoot, file).replaceAll("\\", "/"), checksum(file),
     ]));
     const entry = name + "/" + version + "/" + name + ".js";
-    modules[name] = { version, component: relative("dist", component).replaceAll("\\", "/"), ...checksum(component), browserEntry: entry, browser };
-    browserModules[name] = { version, entry, files: browser };
+    modules[name] = { version, status: MODULES[name].status, component: relative("dist", component).replaceAll("\\", "/"), ...checksum(component), browserEntry: entry, browser };
+    browserModules[name] = { version, status: MODULES[name].status, entry, files: browser };
   }
   mkdirSync("dist/web/modules", { recursive: true });
   writeFileSync("dist/manifest.json", JSON.stringify({ schema: 1, modules }, null, 2) + "\n");

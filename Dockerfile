@@ -54,7 +54,11 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     pnpm run build \
  && test -f dist/web/index.html \
- && for m in text inspect image; do test -f "dist/web/modules/$m/0.1.0/$m.js" || { echo "missing module $m" >&2; exit 1; }; done
+ && node --input-type=module -e '\
+      import { MODULES } from "./apps/sdk/catalog.js"; import { existsSync } from "node:fs"; \
+      const missing = Object.entries(MODULES).filter(([, m]) => m.status === "stable") \
+        .filter(([n, m]) => !existsSync("dist/web/modules/" + n + "/" + m.version + "/" + n + ".js")).map(([n]) => n); \
+      if (missing.length) { console.error("missing modules: " + missing); process.exit(1); }' 
 
 # ---------------------------------------------------------------------------
 # Runtime stage: static files only, nginx as non-root on port 8080

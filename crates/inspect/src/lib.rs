@@ -1,7 +1,7 @@
 //! Byte-signature identification, header hints and SHA-256.
 //! This is an inspector, not a file validator or antivirus.
 use sha2::{Digest, Sha256};
-use toolkit_common::{check_bytes, INSPECT_MAX_BYTES};
+use toolkit_common::{check_input, ToolkitError, INSPECT_MAX_BYTES};
 use std::fmt::Write as _;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -35,8 +35,8 @@ fn starts_at(b: &[u8], offset: usize, magic: &[u8]) -> bool {
     b.get(offset..).is_some_and(|tail| tail.starts_with(magic))
 }
 
-pub fn inspect(input: &[u8]) -> Result<FileInfo, String> {
-    check_bytes(input.len(), INSPECT_MAX_BYTES)?;
+pub fn inspect(input: &[u8]) -> Result<FileInfo, ToolkitError> {
+    check_input(input.len(), INSPECT_MAX_BYTES)?;
     let mut details = Vec::new();
     let utf8 = std::str::from_utf8(input).ok();
     let (kind, mime, detection) = if input.is_empty() {
@@ -107,10 +107,11 @@ pub fn inspect(input: &[u8]) -> Result<FileInfo, String> {
 #[cfg(target_arch = "wasm32")]
 mod component {
     wit_bindgen::generate!({ world: "inspect" });
-    use exports::api::{Detail, FileInfo, Guest};
+    use exports::api::{Detail, FileInfo, Guest, ToolkitError};
+    toolkit_common::wit_error!(exports::api);
     struct Component;
     impl Guest for Component {
-        fn file(input: Vec<u8>) -> Result<FileInfo, String> {
+        fn file(input: Vec<u8>) -> Result<FileInfo, ToolkitError> {
             let i = super::inspect(&input)?;
             Ok(FileInfo {
                 bytes: i.bytes, kind: i.kind, mime: i.mime, detection: i.detection,

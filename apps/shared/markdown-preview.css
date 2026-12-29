@@ -1,0 +1,15 @@
+/* Stylesheet of the sandboxed Markdown preview frame (text-markdown). */
+:root { color-scheme: light; }
+body { margin: 0; padding: 18px 22px; font: 15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; color: #1d2433; overflow-wrap: anywhere; }
+h1, h2, h3, h4, h5, h6 { line-height: 1.25; margin: 1.2em 0 .5em; }
+h1 { font-size: 1.7em; } h2 { font-size: 1.35em; border-bottom: 1px solid #e3e6ee; padding-bottom: .2em; }
+body > :first-child { margin-top: 0; }
+a { color: #3157d5; }
+code { font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: #f2f4f8; border-radius: 4px; padding: .1em .3em; }
+pre { background: #f2f4f8; border-radius: 8px; padding: 12px 14px; overflow: auto; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 0; padding: 0 1em; color: #5a6478; border-left: 3px solid #d5dae5; }
+table { border-collapse: collapse; } th, td { border: 1px solid #d5dae5; padding: 5px 10px; text-align: left; }
+img { max-width: 100%; }
+li > input[type=checkbox] { margin-right: .4em; }
+hr { border: 0; border-top: 1px solid #e3e6ee; }

@@ -20,18 +20,22 @@ pnpm install --frozen-lockfile
 pnpm exec playwright install chromium firefox   # only for pnpm test:browser / metrics
 ```
 
-Build and package all three independent components:
+Build and package every stable module (the list comes from `apps/sdk/catalog.js`):
 
 ```sh
 pnpm build
 ```
 
-Build just the text component instead (no other guest needs to compile):
+Build just some modules instead (no other guest needs to compile; already built modules in `dist/` are kept):
 
 ```sh
 pnpm build text
 # or: pnpm build image inspect
 ```
+
+Before compiling, the build checks that each module's version agrees in the catalog, its WIT package, its Cargo manifest and its CLI module (`scripts/versions.mjs`), and that `rustc` has the wasm32 standard library. Builds are path-independent (`--remap-path-prefix`) and drop the core module's `name` section, so the same sources give the same files on any machine of the same kind; set `TOOLKIT_KEEP_NAMES=1` to keep Rust function names in stack traces while debugging.
+
+> **Homebrew Rust:** `rust-toolchain.toml` only applies through rustup's `cargo`/`rustc`. If Homebrew's `rustc` comes first on `PATH` (`which rustc` shows `/opt/homebrew/bin/rustc`), the build stops with a message; put `~/.cargo/bin` first (`export PATH="$HOME/.cargo/bin:$PATH"`).
 
 ## Browser microapps (dev server)
 
@@ -85,6 +89,14 @@ mkdir -p out
 
 # Binary pipeline: no temporary file required
 ./target/release/toolkit image convert examples/sample.png --format webp -o - | ./target/release/toolkit inspect file -
+
+# Checksums, diffs, encodings, regex, Markdown
+./target/release/toolkit hash digest examples/sample.png -a sha256 -a blake3
+./target/release/toolkit diff compare examples/sample.txt examples/sample.json --granularity line
+./target/release/toolkit encoding transcode examples/sample.txt --from utf-8 --to utf-16le --write-bom -o out/sample-utf16.txt
+./target/release/toolkit encoding bom out/sample-utf16.txt
+./target/release/toolkit regex find examples/sample.txt -p '\p{Lu}\w+' --max-matches 5
+./target/release/toolkit markdown html README.md -o out/readme.html
 ```
 
 Or run without manually locating the executable:
@@ -93,7 +105,7 @@ Or run without manually locating the executable:
 cargo run --release -p toolkit-cli -- text analyze examples/sample.txt
 ```
 
-Each command reads only the needed component from `dist/components/<module>/0.1.0/<module>.wasm`. The current working directory defaults to the project root; override the root with `--components /path/to/components` or `TOOLKIT_COMPONENT_DIR`. The global flag wins.
+Each command reads only the needed component from `dist/components/<module>/<version>/<module>.wasm`. The current working directory defaults to the project root; override the root with `--components /path/to/components` or `TOOLKIT_COMPONENT_DIR`. The global flag wins.
 
 On Bash/Zsh, add the built CLI to PATH for a session:
 
@@ -103,13 +115,15 @@ export TOOLKIT_COMPONENT_DIR="$PWD/dist/components"
 toolkit text analyze examples/sample.txt
 ```
 
-Text analysis, file inspection and image info emit JSON. Normalize emits UTF-8 bytes without adding a newline. Convert and resize write binary data to the chosen path (use `-o -` for stdout). Input `-` reads stdin. Output paths are create-new only: remove or rename an old output before rerunning a command. Errors go to stderr with nonzero exit status.
+Analysis and inspection commands emit JSON. Normalize, `diff unified`, `regex replace` and `markdown html` emit text; convert, resize, `encoding decode|encode|transcode` write their result to `-o` (stdout by default for the text-like ones; image commands need `-o -` for stdout). Input `-` reads stdin. Output paths are create-new only: remove or rename an old output before rerunning a command. Errors and warnings go to stderr; exit codes are listed in [API.md](API.md#cli-exit-codes).
+
+The CLI sources are split by module: `hosts/cli/src/host.rs` holds the exit-code policy, capped I/O helpers and component loading; `hosts/cli/src/modules/<module>.rs` holds that module's `VERSION`, WIT bindings, subcommands and output mapping.
 
 ## Architecture
 
 ```text
                       Rust native libraries
-                      text | inspect | image
+   text | inspect | image | hash | diff | encoding | regex | markdown
                               |
                      wit-bindgen + WIT API
                               |
@@ -135,22 +149,22 @@ The canonical component is built with `wasm32-unknown-unknown`, not WASI. Becaus
 
 ```text
 crates/
-  common/          shared resource limits
-  text/            Rust algorithms + wit/world.wit
-  inspect/         Rust algorithms + wit/world.wit
-  image/           Rust algorithms + wit/world.wit
+  common/          shared resource limits, ToolkitError + ErrorCode, wit_error! macro
+  text/ inspect/ image/ hash/ diff/ encoding/ regex/ markdown/
+                   one crate per module: Rust algorithms + wit/world.wit
 hosts/
-  cli/             Clap + Wasmtime WIT host bindings
+  cli/src/         main.rs (Clap), host.rs (exit codes, I/O, loading), modules/<module>.rs
 apps/
   index.html       launcher linking the microapps
-  sdk/             reusable worker SDK + module catalog (sdk.js, catalog.js, module-worker.js)
-  shared/          shared UI kit (ui.js, image.js) and style.css
-  text-analyze/    microapp: index.html + app.js
-  text-normalize/  microapp
-  image-convert/   microapp
-  image-resize/    microapp
+  sdk/             reusable worker SDK: sdk.js, catalog.js (versions, operations, argument specs),
+                   module-worker.js, errors.js (ToolkitError)
+  shared/          shared UI kit (ui.js, image.js, text.js byte-offset helpers, encodings.js),
+                   style.css, markdown-preview.css (sandboxed preview frame)
+  text-analyze/ text-normalize/ text-diff/ text-markdown/ text-regex/
+  encoding-convert/ hash-checksum/ image-convert/ image-resize/   microapps: index.html + app.js
 scripts/
   build.mjs        individual guest builds + component packaging + Jco
+  versions.mjs     version agreement check (catalog, WIT, Cargo, CLI)
   serve.mjs        pnpm dev: local static server
   static-server.mjs  static server (MIME types + production security headers), used by serve.mjs and browser tests
   metrics.mjs      baseline size/timing/memory report (dist/metrics.json)
@@ -212,16 +226,16 @@ TOOLKIT_BROWSERS=chromium,firefox pnpm test:browser
 pnpm metrics          # sizes, init/workload timings, peak memory → dist/metrics.json
 ```
 
-`test:browser` serves `dist/web` with the production security headers and checks, for every microapp: nothing loads before the first run, only that app's versioned module is fetched (with `application/wasm` / `text/javascript` MIME types), results render, guest errors are shown, cancel then retry works, the image download is a real file, every request is a same-origin GET, and no CSP violation or page error happens.
+`test:browser` serves `dist/web` with the production security headers and checks, for every microapp: nothing loads before the first run, only that app's versioned module is fetched (with `application/wasm` / `text/javascript` MIME types), results render, guest errors are shown (with byte offsets where the module gives one), downloads are real files, every request is a same-origin GET, and no CSP violation or page error happens in the page or any frame. Text tools are tested with multi-byte input, so byte offsets mapped to JS strings are checked; the Markdown preview is checked to be a sandboxed frame without scripts or unsafe links. `test:wasm` also checks that every generated module exports exactly the catalog's operations.
 
 The CI workflow runs the whole sequence on Linux (browser tests in Chromium and Firefox), then `pnpm metrics`, and uploads the distribution artifacts with `dist/metrics.json`. Current results and baseline numbers are in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
 
 ## Next steps
 
-1. Follow the expansion roadmap (`expansion-plan.md`); M0 (baseline) is done, see [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
+1. Follow the expansion roadmap (`expansion-plan.md`); M0 (baseline) and M1 (text and file utilities) are done, see [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
 2. Publish the component folders to a static module repository; test a separate SPA using the browser SDK pointing at that URL.
 3. Add a module using the [extension checklist](EXTENDING.md).
-4. Consider streaming APIs for large files, richer typed errors, fuzz testing, and explicit orientation/color handling before production use.
+4. Consider streaming APIs for large files, fuzz testing, and explicit orientation/color handling before production use.
 
 ## References
 
@@ -230,4 +244,4 @@ The CI workflow runs the whole sequence on Linux (browser tests in Chromium and 
 - [Jco WIT-to-JS representations](https://bytecodealliance.github.io/jco/advanced/wit-type-representations.html)
 - [Wasmtime Component Model embedding](https://docs.rs/wasmtime/latest/wasmtime/component/)
 - [wasm-tools](https://github.com/bytecodealliance/wasm-tools)
-- [image crate](https://docs.rs/image/0.25.8/image/)
+- [image crate](https://docs.rs/image/0.25.8/image/), [similar](https://docs.rs/similar/3/similar/), [encoding_rs](https://docs.rs/encoding_rs/0.8/encoding_rs/), [regex](https://docs.rs/regex/1/regex/), [pulldown-cmark](https://docs.rs/pulldown-cmark/0.13/pulldown_cmark/), [blake3](https://docs.rs/blake3/1/blake3/)

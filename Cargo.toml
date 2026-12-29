@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["crates/common", "crates/text", "crates/inspect", "crates/image", "hosts/cli"]
-default-members = ["crates/common", "crates/text", "crates/inspect", "crates/image"]
+members = ["crates/common", "crates/text", "crates/inspect", "crates/image", "crates/hash", "crates/diff", "crates/encoding", "crates/regex", "crates/markdown", "hosts/cli"]
+default-members = ["crates/common", "crates/text", "crates/inspect", "crates/image", "crates/hash", "crates/diff", "crates/encoding", "crates/regex", "crates/markdown"]
 
 [workspace.package]
 version = "0.1.0"
@@ -14,6 +14,21 @@ wit-bindgen = "=0.46.0"
 unicode-segmentation = "1.12"
 unicode-normalization = "0.1"
 sha2 = "0.10"
+# "pure": portable Rust only (no C/assembly; build.rs compiles nothing). No std, rayon,
+# mmap or wasm32_simd (SIMD128 is not part of the baseline wasm32 target).
+# No default features: only the diff algorithms over token slices. Never "wasm32_web_time"
+# (imports JS clock functions); deadlines are not used (std::time panics on wasm32).
+similar = { version = "3.3", default-features = false }
+# Default features only (no "simd-accel": nightly-only; no "serde"). Includes the
+# WHATWG Encoding Standard tables, including CJK encodings.
+encoding_rs = "0.8.35"
+# Linear-time regex engine (no backtracking blow-ups). No "perf*" features: measured
+# 167 KB vs 252 KB brotli, and <= ~200 ms on 4 MiB inputs without them (see
+# docs/IMPLEMENTATION_STATUS.md, M1 regex).
+regex = { version = "1.13", default-features = false, features = ["std", "unicode"] }
+# Only the parser and its HTML writer: no "simd" (x86-only), no "getopts" binary.
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+blake3 = { version = "1.8", default-features = false, features = ["pure"] }
 image = { version = "=0.25.8", default-features = false, features = ["png", "jpeg", "webp"] }
 serde_json = "1"
 clap = { version = "4.5", features = ["derive"] }

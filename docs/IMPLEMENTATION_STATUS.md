@@ -1,0 +1,226 @@
+# Implementation status
+
+Running work log for the expansion roadmap in `expansion-plan.md`. Newest milestone first. Each entry records what was done, the exact commands and their results, pinned versions, artifact sizes, test coverage, open problems and the next milestone.
+
+---
+
+## After M1 — text, inspect and image 0.2.0 with structured errors (2026-12-29)
+
+The three starter modules now return `result<T, toolkit-error>` like the M1 modules. That changes their WIT contract, so each got a new version: **text@0.2.0, inspect@0.2.0, image@0.2.0** (new deployment folders `modules/<name>/0.2.0/`; 0.1.0 artifacts are not modified). The other five modules stay at 0.1.0.
+
+- **Codes.** text: over 4 MiB in or out → `limit-exceeded`, `top` > 100 → `invalid-input`. inspect: over 64 MiB → `limit-exceeded`. image: unknown format or unsupported codec feature → `unsupported-format`, damaged/truncated data → `malformed-data`, size/dimension/output caps (including the decoder's own limits) → `limit-exceeded`, zero dimensions or bad quality → `invalid-input`, encoder failure → `internal-error`.
+- **Code.** `toolkit-common`: `check_bytes` removed (use `check_input`), `check_dimensions` returns `ToolkitError`, new `unsupported_format`/`internal` helpers. The crates set `version = "0.2.0"` themselves instead of inheriting the workspace version. The CLI uses `guest_err!` for all modules (`rejected` removed); the catalog no longer has an `errors` field, since every module is structured. The SDK still accepts plain-string guest errors, for components built elsewhere.
+- **Tests.** Native tests check codes (including a truncated PNG and NFKC expansion over the cap); `test:wasm` checks the payloads; `test:cli` checks `invalid-input` and `unsupported-format` messages with exit 4.
+- **Results.** Clippy clean (native and wasm32); `cargo test`, host 9, wasm 10, CLI 11, browser 20 (Chromium + Firefox) all pass after a clean build. Sizes: text 240,483 B, inspect 68,864 B, image 696,447 B (components; about 0.9–1.5 KB more for the error record).
+
+---
+
+## M1 — Text, encoding and integrity tools: **done** (2026-12-29)
+
+**Gate result:** five new modules (hash, diff, encoding, regex, markdown) work end to end: native Rust tests, real components in Node/Jco, the Wasmtime CLI, and a microapp each in Chromium and Firefox under the production CSP. Clippy is clean (`-D warnings`) natively and on `wasm32-unknown-unknown`.
+
+Done as two parts, as recommended in the M0 evaluation: **M1a** shared plumbing plus `hash`, then **M1b** `diff`, `encoding`, `regex`, `markdown`.
+
+### Shared plumbing (M1a)
+
+| Area | Change |
+| --- | --- |
+| Catalog | `apps/sdk/catalog.js`: per-module `version`, `status`, `maxBytes`, `errors` (`string` or `structured`) and one argument spec per WIT parameter (`text`, `bytes`, `int(min,max)`, `bool`, `oneOf`, `record`, `list(max)`, `optional`). `validateArgs` checks count, types, ranges, enums, record fields (no unknown, depth ≤ 8), list sizes and total input bytes; the page **and** the worker run it. |
+| Errors | `toolkit-error {code, message, offset}` record in every M1 world (no shared import, so worlds stay import-free). `crates/common`: `ErrorCode`, `ToolkitError` helpers, `wit_error!` conversion macro. SDK: `ToolkitError` with `kind`/`code`/`offset`/`module`/`operation` (`apps/sdk/errors.js`), passed through the worker. text/inspect/image kept string errors in M1 (moved to `toolkit-error` in 0.2.0 right after, see above). |
+| Versions | `scripts/versions.mjs`: catalog, WIT package, Cargo version and CLI `VERSION` must agree; the build refuses otherwise and `test:host` checks it. |
+| Build | Catalog-driven: no arguments builds every stable module, names build exactly those. Preflight: rustc must have the wasm32 std (catches Homebrew `rustc` ahead of rustup on `PATH`, which ignores `rust-toolchain.toml`). The Dockerfile checks every stable catalog module is in the image. |
+| CLI | Split into `main.rs`, `host.rs` (exit codes, capped I/O, loading) and `modules/<module>.rs`. Exit codes: 0 ok, 1 negative result, 2 usage, 3 I/O, 4 input rejected, 5 component missing/mismatched, 6 component failure ([API.md](API.md#cli-exit-codes)). |
+| Shared UI | `apps/shared/text.js` (`utf8Index`, `utf8Slicer`: UTF-8 byte offset → JS string index), `encodings.js`, `markdown-preview.css`; errors show "(at byte N)". |
+
+### Modules
+
+| Module | Crate (resolved) | Operations | Component | Microapp |
+| --- | --- | --- | --- | --- |
+| hash@0.1.0 | sha2 0.10.9, blake3 1.8.9 (`pure`) | digest, digest-many (1–3 algorithms in one pass), verify | 69.2 KiB | `hash-checksum/` |
+| diff@0.1.0 | similar 3.3.0 (no default features) | compare (line/word runs with byte ranges), unified | 247.7 KiB | `text-diff/` |
+| encoding@0.1.0 | encoding_rs 0.8.44 | decode, encode (incl. UTF-16 output), transcode, inspect-bom, list-encodings | 254.1 KiB | `encoding-convert/` |
+| regex@0.1.0 | regex 1.13.2 (`std`, `unicode`; no `perf*`) | find, replace | 691.8 KiB | `text-regex/` |
+| markdown@0.1.0 | pulldown-cmark 0.13.6 (`html` only) | analyze, to-html | 295.7 KiB | `text-markdown/` |
+
+All components have no imports. Sizes are after the reproducibility change below, which also made text (234.0 KiB), inspect (66.4 KiB) and image (678.7 KiB) about 10% smaller than in M0.
+
+### Decisions
+
+- **Regex is its own module, not `text@0.2.0`.** Measured (wasm32, release, thin LTO): regex with all `perf` features 1,188 KB core / 252 KB brotli; with `perf-literal` 971 / 207 KB; with only `std` + `unicode` 776 / 167 KB. Adding that to `text` (248 KiB) would have tripled the text page's download for users who never search. Without the `perf` features, searches over 4 MiB take 100–200 ms instead of 10–50 ms, which is fine for a page tool; the size saving was preferred. The engine is linear-time: `(a+)+$` on 100,000 characters returns at once.
+- **Markdown preview: sandboxed `srcdoc` frame, no CSP change.** The component never emits raw HTML (escaped or dropped as events, before the HTML writer), allows only relative, `#`, `http(s)`, `mailto` (links) and `data:image/png|gif|jpeg|webp` (images) URLs, enables no heading attributes and drops table alignment so the output has no `style` attributes. The page shows it in `<iframe sandbox="">` (no scripts, opaque origin), which also inherits the page CSP; the preview stylesheet is a normal same-origin file. The browser test asserts no CSP violation in any frame.
+- **No clocks in guests.** Diff relies on `similar`'s heuristic Myers work limit (deterministic) instead of a deadline; never enable `similar`'s `wasm32_web_time`. Every module bounds work by input size, token counts, compiled-program size or output caps instead.
+- **Encoding follows WHATWG.** Labels map like in browsers (`latin1`/`ascii` → windows-1252); no charset guessing, only BOM detection. UTF-16 output is implemented separately (encoding_rs has no UTF-16 encoder).
+- **Plan deviations:** `markdown.analyze` takes no options and reports 1-based lines instead of byte ranges (plus undefined references, tasks and tables, which the plan did not list). `hash` offers sha256/sha512/blake3 (no SHA-1/MD5: integrity only). One generic `toolkit-error` replaces per-module error variants.
+
+### Commands run and results (2026-12-29)
+
+```sh
+export PATH="$HOME/.cargo/bin:$PATH"
+cargo clippy --workspace --all-targets -- -D warnings                    # clean
+cargo clippy --target wasm32-unknown-unknown -p toolkit-{hash,diff,encoding,regex,markdown} -- -D warnings  # clean
+cargo test --workspace                                                   # all pass
+rm -rf dist && pnpm run build                                            # 8 modules
+cargo build --release -p toolkit-cli
+pnpm run test:host      # 9 pass
+pnpm run test:wasm      # 10 pass
+pnpm run test:cli       # 11 pass (incl. a patch(1) round trip of diff output)
+TOOLKIT_BROWSERS=chromium,firefox pnpm run test:browser   # 20 pass (10 per browser)
+pnpm run metrics
+```
+
+### Metrics (Apple M-series, macOS, Node 26)
+
+| Module | Browser JS+WASM brotli | Node workload (first / warm) | Peak RSS | CLI wall |
+| --- | --- | --- | --- | --- |
+| hash | 33.4 KiB | SHA-256 + BLAKE3 of 16 MiB: 48 / 44 ms | 83 MiB | 140 ms |
+| diff | 73.5 KiB | line compare ≈1 MiB vs edited copy: 11 / 6 ms | 61 MiB | 38 ms |
+| encoding | 135.3 KiB | decode ≈1 MiB windows-1252: 2.0 / 1.2 ms | 83 MiB | 32 ms |
+| regex | 164.3 KiB | `(\p{L}+) (\p{L}+)` in ≈1 MiB: 73 / 64 ms | 66 MiB | 257 ms |
+| markdown | 100.1 KiB | to-html ≈1 MiB: 29 / 14 ms | 118 MiB | 61 ms |
+
+Worst cases measured in Node: diff of 100k shuffled lines ≈0.3 s, 99k × 99k words ≈0.85 s; markdown pathological inputs (deep `>` nesting, `[` / `*a ` / `[a](` runs) ≤ 0.4 s, and deep nesting hits the 16 MiB output cap instead of growing; regex 4 MiB scans ≤ 0.2 s.
+
+### Reproducibility across build hosts (found during the M1 gate)
+
+M0 proved identical output for two checkouts on the **same** machine. Comparing the macOS build with the Docker (Linux) build showed every module differed, and that the macOS components contained the builder's home directory (`/Users/<name>/.cargo/registry/...`, `/Users/<name>/.rustup/...` in panic locations). Fixed in `scripts/build.mjs`:
+
+- wasm32 builds get `--remap-path-prefix` for `CARGO_HOME` (→ `/cargo`), the checkout (→ `/toolkit`) and the local `rust-src` sysroot (→ `/rustc/<commit>`), via `CARGO_ENCODED_RUSTFLAGS`. No local path is left in any module.
+- The core module's `name` section is removed before `wasm-tools component new` (`wasm-tools strip --delete name`). It held Cargo's crate hashes, which depend on the build host. Traps now show `wasm-function[N]` instead of Rust function names; panic messages keep their text and file:line. `TOOLKIT_KEEP_NAMES=1 pnpm build` keeps the names.
+
+Result: `docker build` (Linux arm64) and the macOS build produce identical files for 40 of 41 module files (all JS bindings and 7 of 8 core modules). `image.core.wasm` still differs: same code, but the linker orders some string constants differently (symbol order follows the host-dependent crate hashes); 8 bytes of padding differ. Builds on the same kind of host remain byte-identical. Making image identical too would need Cargo's `-C metadata` to ignore the host, which Cargo does not offer.
+
+Docker image (`docker build -t geenii-toolkit:m1-check .`, local only): builds, its catalog check passes, `/healthz` answers, all new microapps and `markdown-preview.css` are served, `.wasm` as `application/wasm` with the CSP header.
+
+### Open issues
+
+- `cargo fmt --check` still differs in the older `crates/{common,text,inspect,image}/src/lib.rs` and `hosts/cli/src/main.rs`; new files are formatted. Reformat in its own commit, then gate fmt and clippy in CI.
+- ~~text, inspect and image still return string errors.~~ Done after M1: they are now 0.2.0 with `toolkit-error` (see below).
+- The CLI still compiles each component per run (30–260 ms); a compilation cache would help scripts that call it in loops.
+- Safari/WebKit not tested.
+
+### Next milestone
+
+M2 (JSON, CSV, XML with bounded operations). The M1 recipe is written down in [EXTENDING.md](EXTENDING.md).
+
+---
+
+## M0 — Baseline audit and release gate: **done** (2026-12-28)
+
+**Gate result:** all baseline suites pass on the pinned toolchain, and a clean copy of the repository reproduces every canonical component and browser asset byte for byte.
+
+### Environment and pinned tools
+
+| Tool | Version | Pinned in |
+| --- | --- | --- |
+| Rust / Cargo | 1.101.0 (`4fe83d837`) with `wasm32-unknown-unknown`, rustfmt, clippy | `rust-toolchain.toml` (was `stable`) |
+| wasm-tools | 1.264.0 | `ci.yml` `WASM_TOOLS_VERSION`, `Dockerfile` `WASM_TOOLS_VERSION` (CI previously ran an unversioned `cargo install`) |
+| Jco | 1.44.0 | `package.json` (exact) + `pnpm-lock.yaml` |
+| Playwright | 1.66.1 (Chromium 161.0.8219.4, Firefox 162.0.1) | `package.json` (exact); browser builds follow the package version |
+| pnpm | 12.30.1 | `package.json` `packageManager` |
+| Node | 26.15.1 locally; CI 22; Docker build 24 | `engines` is `>=22` |
+| Native linker | Apple clang (aarch64-apple-darwin); CI uses ubuntu-latest | — |
+
+Resolved Rust dependencies (`Cargo.lock`): wasmtime 38.0.4 (`component-model`), wit-bindgen 0.46.0, image 0.25.8 (`png`, `jpeg`, `webp`, no default features), unicode-segmentation 1.14.0, unicode-normalization 0.1.26, sha2 0.10.9, clap 4.6.10. Both lockfiles are committed; CI and Docker use `pnpm install --frozen-lockfile`.
+
+### Plan steps
+
+| M0 step | Result |
+| --- | --- |
+| 1. Workspace inspection, tool versions, linker/target | Members: `common`, `text`, `inspect`, `image`, `hosts/cli`. Versions above. |
+| 2. Lockfiles and tool pinning | `Cargo.lock` + `pnpm-lock.yaml` committed (the plan's `package-lock.json` became `pnpm-lock.yaml`). Rust and wasm-tools now pinned. |
+| 3. Build and run the 3 modules; real browser test | All build and run. New `tests/browser.test.mjs` (Playwright) replaces "mock worker only". |
+| 4. No host imports; WIT; generated ESM | `build.mjs` rejects any import in the generated WIT; confirmed none for all 3. New test asserts each generated `api` exports exactly the catalog's operations (`text`: analyze, normalize; `inspect`: file; `image`: probe, convert, resize). |
+| 5. Baseline metrics | New `pnpm metrics` (`scripts/metrics.mjs` → `dist/metrics.json`); numbers below. |
+| 6. CLI operations, UI flows, lazy import, errors, cancel, binary stdout | CLI tests extended (binary stdout `-o -`, missing input, missing component dir); browser tests cover all four microapps, lazy loading, errors, cancel + retry and downloads. |
+
+### Commands run and results
+
+```sh
+rm -rf dist target/wasm32-unknown-unknown
+pnpm install --frozen-lockfile
+pnpm run check:js                       # OK (15 files)
+pnpm run test:host                      # 5/5 pass (mocked worker)
+cargo test                              # 10/10 pass (common 2, text 3, inspect 2, image 3)
+pnpm run build                          # OK, 3 components validated, no imports
+pnpm run test:wasm                      # 5/5 pass (real Jco output)
+cargo build --release -p toolkit-cli    # OK
+pnpm run test:cli                       # 5/5 pass (real Wasmtime host)
+TOOLKIT_BROWSERS=chromium,firefox pnpm run test:browser   # 10/10 pass (5 per browser)
+pnpm run metrics                        # OK, dist/metrics.json
+cargo clippy --workspace                # no warnings
+cargo clippy --target wasm32-unknown-unknown -p toolkit-text -p toolkit-inspect -p toolkit-image   # no warnings
+cargo fmt --check                       # differences in 5 files, see open issues
+```
+
+**Reproducibility:** copied the tracked files to a separate directory, ran `pnpm install --frozen-lockfile && pnpm run build` there, and compared `dist/manifest.json` (sizes and SHA-256 of every component and browser file). The two were identical, so the output also does not depend on the checkout path.
+
+### Artifacts (0.1.0)
+
+| Module | Canonical component | SHA-256 |
+| --- | --- | --- |
+| text | 254,153 B | `e6a40a7519f7263c6092646a5245d7fff5bca9f3a92d87773743140605763235` |
+| inspect | 80,706 B | `8d5d7b98516e5894c6e0d4f7cf70434329bfdf3eb2a446de497ea70031664ba4` |
+| image | 796,913 B | `41d313959b143bfe26bbbb0c2fa41e21581bb44d5ad60e148221c2001441dc32` |
+
+These hashes hold for Rust 1.101.0 + wasm-tools 1.264.0 + Jco 1.44.0. An earlier build with an unpinned toolchain produced different bytes, so any toolchain change is expected to change hashes.
+
+### Baseline metrics
+
+Apple M4 Max, 16 CPUs, 48 GiB, macOS (darwin/arm64), Node 26.15.1. Numbers are only comparable with runs on the same machine.
+
+| Module | Component | Browser JS+WASM (raw / gzip / brotli) | Node init | Node workload (first / warm median of 5) | Peak RSS |
+| --- | --- | --- | --- | --- | --- |
+| text | 248.1 KiB | 299.5 / 120.2 / 94.4 KiB | 1.6 ms | analyze ≈1 MiB text, top 10: 46 / 27.1 ms | 58 MiB |
+| inspect | 78.7 KiB | 129.1 / 41.1 / 35.0 KiB | 1.5 ms | file() on 16 MiB: 239.2 / 31.1 ms | 82 MiB |
+| image | 777.8 KiB | 831.9 / 270.2 / 211.9 KiB | 2.4 ms | 1920×1080 PNG → JPEG q85: 50.8 / 35.2 ms | 87 MiB |
+
+Browser (Chromium 161, headless), time from form submit to rendered result:
+
+| Page | Workload | Cold (fetch + compile + run) | Warm median |
+| --- | --- | --- | --- |
+| text-analyze | sample text | 9.4 ms | 2.5 ms |
+| image-convert | 640×360 sample PNG → JPEG | 30.9 ms | 4.9 ms |
+
+CLI, wall clock per invocation (includes Cranelift compilation of the component):
+
+| Command | Median of 3 |
+| --- | --- |
+| `toolkit text analyze` (≈1 MiB) | 110.9 ms |
+| `toolkit inspect file` (16 MiB) | 93.8 ms |
+| `toolkit image convert` (64×40 PNG → JPEG to stdout) | 64 ms |
+
+"Peak RSS" is the whole Node process; the WASM instance's own linear-memory peak is not measured yet.
+
+**Proposed budgets for review** (not enforced yet): flag any change that grows a module's brotli browser bytes by more than 10%, or warm workload time by more than 25% on the same machine. Agree on the thresholds before M1 adds modules.
+
+### Changes made in M0
+
+- `rust-toolchain.toml`: `stable` → `1.101.0`.
+- `.github/workflows/ci.yml`: the toolchain comes from `rust-toolchain.toml` (`rustup toolchain install`); prebuilt, pinned wasm-tools; Playwright Chromium + Firefox and `pnpm run test:browser`; `pnpm run metrics`; `dist/metrics.json` uploaded with the artifacts.
+- `scripts/static-server.mjs` (new): static server shared by `pnpm dev` and the browser tests. It sends the nginx image's security headers, parsed from `docker/security-headers.conf`, so CSP is enforced in development and tests too. `scripts/serve.mjs` now uses it.
+- `tests/browser.test.mjs` (new), `scripts/metrics.mjs` (new), `package.json` scripts `test:browser` and `metrics`, dev dependency `playwright@1.66.1`.
+- `tests/cli.test.mjs`: binary stdout and failure-path tests. `tests/components.test.mjs`: export/catalog parity test.
+- CLI and test messages now say `pnpm run build <module>` instead of `npm run build -- <module>`.
+- `docs/DEVELOPMENT.md`, `docs/VALIDATION.md` updated; `expansion-plan.md` updated for pnpm and the microapp layout.
+
+### Findings
+
+- **Firefox opens WebP downloads with its built-in viewer by default.** It saves the file and then opens the saved copy. This is browser behavior, not an app bug; the browser test accepts either a download event or the saved `file://` popup.
+- **The CSP blocks `fetch()` of `blob:` URLs** (`connect-src 'self'`). This is correct; microapps only use blob URLs for `<img>` and download links.
+- **The CLI compiles the component on every run** (60–110 ms of overhead). Consider Wasmtime's compilation cache or precompiled `.cwasm` files once there are more modules.
+
+### Open issues (not blocking M0)
+
+- `cargo fmt --check` reports differences in `crates/{common,text,inspect,image}/src/lib.rs` and `hosts/cli/src/main.rs`. This is older code; reformat in its own commit and then add `cargo fmt --check` and `cargo clippy -- -D warnings` to CI.
+- Node versions differ: CI 22, Docker build 24, local 26. Pick one LTS for CI and Docker.
+- WebKit/Safari, Windows and Linux arm64 were not tested locally (CI covers Linux x86_64).
+- The Docker image was not rebuilt in this session. The new `playwright` dev dependency is installed in the build stage (package only, no browsers), which is harmless but adds install time.
+- ~~No CLI exit-code policy yet.~~ Done in M1.
+- ~~Module versions are defined twice.~~ Still in several places, but checked by `scripts/versions.mjs` since M1.
+
+### Next milestone
+
+M1, split as recommended in the M0/M1 evaluation:
+
+- **M1a:** catalog with per-operation schemas and release status; SDK validation of all arguments; structured errors passed through the worker; CLI split into per-module files with a documented exit-code policy; then `hash` end to end with its own microapp.
+- **M1b:** `diff`, `encoding`, regex (decide first between a separate `regex` module and `text@0.2.0`, after measuring its size), then `markdown` (decide the preview rendering and any CSP change first).

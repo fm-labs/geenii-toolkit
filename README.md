@@ -1,6 +1,6 @@
 # geenii-toolkit
 
-A set of small, private browser tools for text and images. Analyze or normalize text, and convert or resize images, in any modern browser. All processing runs **in the visitor's browser** (WebAssembly), so files and text are never uploaded to the server.
+A set of small, private browser tools for text, files and images: analyze, compare, search and convert text, preview Markdown, fix character encodings, compute checksums, and convert or resize images, in any modern browser. All processing runs **in the visitor's browser** (WebAssembly), so files and text are never uploaded to the server.
 
 ## The tools
 
@@ -10,18 +10,27 @@ A set of small, private browser tools for text and images. Analyze or normalize 
 | Normalize text | `/text-normalize/` | Applies Unicode NFC or NFKC normalization, for example to turn full-width letters into ordinary ones |
 | Convert image | `/image-convert/` | Converts between PNG, JPEG and WebP; JPEG quality is adjustable |
 | Resize image | `/image-resize/` | Resizes an image to an exact width and height and saves it as PNG, JPEG or WebP |
+| Compare texts | `/text-diff/` | Shows the differences between two texts line by line or word by word, or as a unified diff (patch) to download |
+| Markdown preview | `/text-markdown/` | Renders Markdown safely (no scripts or raw HTML), shows the outline and finds links with missing references |
+| Find & replace | `/text-regex/` | Searches text with regular expressions, highlights matches and capture groups, and replaces with `$1` / `${name}` |
+| Convert encoding | `/encoding-convert/` | Reads a file saved in a legacy encoding (Windows-1252, Shift_JIS, UTF-16, …) and saves it as UTF-8 or another encoding |
+| File checksum | `/hash-checksum/` | Computes SHA-256, SHA-512 and BLAKE3 checksums of a file and checks one against an expected value |
 
-The start page (`/`) links to all four. Each tool has sample input and can cancel a running job. The text tools take pasted text and let you copy the result; the image tools take a dropped or picked file and let you download the result.
+The start page (`/`) links to all of them. Each tool has sample input and can cancel a running job. Text tools let you copy the result; file tools take a dropped or picked file and let you download the result.
 
 ### Limits
 
 | | Limit |
 |---|---|
-| Text input | 4 MiB of UTF-8 text |
+| Text input | 4 MiB of UTF-8 text (diff: both texts together) |
+| Encoding conversion | 16 MiB file |
+| Checksums | 64 MiB file |
 | Image input | 32 MiB file, up to 8,192 px per edge and 16 million pixels (source and result) |
 | Image formats | PNG, JPEG, WebP; still images only |
 
-Images are re-encoded as 8-bit RGBA. Metadata (EXIF, ICC color profiles) is not kept, EXIF orientation is not applied, and animated images are reduced to one frame or rejected. PNG and WebP output is lossless; JPEG output is lossy and fills transparency with white. Resizing does not keep the aspect ratio unless you enter matching dimensions. Full details are in the [API reference](docs/API.md).
+Images are re-encoded as 8-bit RGBA. Metadata (EXIF, ICC color profiles) is not kept, EXIF orientation is not applied, and animated images are reduced to one frame or rejected. PNG and WebP output is lossless; JPEG output is lossy and fills transparency with white. Resizing does not keep the aspect ratio unless you enter matching dimensions.
+
+Encodings are not guessed: you pick the source encoding (a byte-order mark is detected). Encoding names follow browsers, so "Latin-1" and "ASCII" mean Windows-1252. Regular expressions have no look-around or backreferences, but a pattern can never hang the page. Full details are in the [API reference](docs/API.md).
 
 ### Privacy
 
@@ -65,7 +74,7 @@ The tools are static files, so you can also host the web build on any static hos
 
 ## Command-line tool
 
-The same processing modules are also available as a native command-line tool, `toolkit`, which additionally offers file inspection (file type detection, SHA-256, header preview). It is not shipped as a binary yet; build it from source as described in the [development guide](docs/DEVELOPMENT.md#native-cli). Examples:
+The same processing modules are also available as a native command-line tool, `toolkit`, which additionally offers file inspection (file type detection, SHA-256, header preview). Exit codes are script-friendly: 1 means a negative result (checksum mismatch, texts differ, no match), 4 means the input was rejected; see the [API reference](docs/API.md#cli-exit-codes). It is not shipped as a binary yet; build it from source as described in the [development guide](docs/DEVELOPMENT.md#native-cli). Examples:
 
 ```sh
 toolkit text analyze notes.txt --top 10
@@ -74,6 +83,13 @@ toolkit inspect file download.bin
 toolkit image info photo.jpg
 toolkit image convert photo.png --format webp -o photo.webp
 toolkit image resize photo.png --width 320 --height 200 --format jpeg --quality 85 -o thumb.jpg
+toolkit hash digest release.tar.gz -a sha256 -a blake3 --format text
+toolkit hash verify release.tar.gz -a sha256 --expected 9f86d081…
+toolkit diff unified old.txt new.txt -U 3 > changes.patch
+toolkit encoding transcode legacy.txt --from windows-1252 --to utf-8 -o fixed.txt
+toolkit regex replace notes.txt -p '(\d{4})-(\d{2})-(\d{2})' -r '$3.$2.$1'
+toolkit markdown analyze README.md
+toolkit markdown html README.md -o readme.html
 ```
 
 Run `toolkit --help` for all commands and options.

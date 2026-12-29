@@ -1,0 +1,97 @@
+package toolkit:encoding@0.1.0;
+
+world encoding {
+    export api: interface {
+        // Shared toolkit error shape (identical in every M1+ world; no import).
+        enum error-code {
+            invalid-input,
+            unsupported-format,
+            unsupported-operation,
+            limit-exceeded,
+            malformed-data,
+            integrity-error,
+            encrypted,
+            not-found,
+            internal-error,
+        }
+        record toolkit-error {
+            code: error-code,
+            message: string,
+            offset: option<u32>,
+        }
+
+        enum bom-kind {
+            utf8,
+            utf16le,
+            utf16be,
+        }
+        /// strict: malformed input is an error (offset = its first byte);
+        /// replace: each malformed sequence becomes U+FFFD and is counted.
+        enum decode-policy {
+            strict,
+            replace,
+        }
+        /// sniff: a UTF-8/UTF-16 BOM overrides the label and is removed (WHATWG "decode");
+        /// remove: only a BOM of the label's own encoding is removed;
+        /// keep: no BOM handling (a BOM decodes to U+FEFF).
+        enum bom-handling {
+            sniff,
+            remove,
+            keep,
+        }
+        /// For characters the target encoding cannot represent.
+        /// strict: error (offset = UTF-8 byte offset in the text); question-mark: "?";
+        /// html-reference: "&#NNNN;" (what browsers submit in forms).
+        enum encode-policy {
+            strict,
+            question-mark,
+            html-reference,
+        }
+        record decode-options {
+            policy: decode-policy,
+            bom: bom-handling,
+        }
+        record encode-options {
+            policy: encode-policy,
+            /// Only for UTF-8, UTF-16LE and UTF-16BE.
+            write-bom: bool,
+        }
+        record decode-result {
+            text: string,
+            /// Canonical name of the encoding actually used (a sniffed BOM can change it).
+            encoding: string,
+            bom: option<bom-kind>,
+            bom-removed: bool,
+            replacements: u32,
+        }
+        record encode-result {
+            bytes: list<u8>,
+            encoding: string,
+            bom-written: bool,
+            replacements: u32,
+        }
+        record bom-info {
+            bom: option<bom-kind>,
+            bom-length: u32,
+            /// The whole input (after a UTF-8 BOM) is valid UTF-8. Not proof that it is UTF-8 text.
+            valid-utf8: bool,
+            /// First invalid UTF-8 byte, when not valid.
+            utf8-error-offset: option<u32>,
+            ascii-only: bool,
+        }
+        record encoding-info {
+            name: string,
+            /// False only for encodings with no WHATWG encoder; this module encodes all listed.
+            can-encode: bool,
+        }
+
+        /// Labels follow the WHATWG Encoding Standard: "latin1", "iso-8859-1" and "ascii" all
+        /// mean windows-1252. Input at most 16 MiB; output at most 32 MiB.
+        decode: func(input: list<u8>, label: string, options: decode-options) -> result<decode-result, toolkit-error>;
+        encode: func(text: string, label: string, options: encode-options) -> result<encode-result, toolkit-error>;
+        transcode: func(input: list<u8>, from-label: string, to-label: string, decode-options: decode-options, encode-options: encode-options) -> result<encode-result, toolkit-error>;
+        /// Byte-order mark and UTF-8 validity only. No guessing of legacy encodings.
+        inspect-bom: func(input: list<u8>) -> result<bom-info, toolkit-error>;
+        list-encodings: func() -> list<encoding-info>;
+    }
+}

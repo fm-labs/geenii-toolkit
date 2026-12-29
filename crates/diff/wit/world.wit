@@ -1,0 +1,88 @@
+package toolkit:diff@0.1.0;
+
+world diff {
+    export api: interface {
+        // Shared toolkit error shape (identical in every M1+ world; no import).
+        enum error-code {
+            invalid-input,
+            unsupported-format,
+            unsupported-operation,
+            limit-exceeded,
+            malformed-data,
+            integrity-error,
+            encrypted,
+            not-found,
+            internal-error,
+        }
+        record toolkit-error {
+            code: error-code,
+            message: string,
+            offset: option<u32>,
+        }
+
+        /// line: lines including their line break; word: runs of whitespace or non-whitespace.
+        enum granularity {
+            line,
+            word,
+        }
+        /// myers: heuristic Myers with a built-in work limit (may be non-minimal on
+        /// very different inputs); patience and histogram: unique-line anchored.
+        enum algorithm {
+            myers,
+            patience,
+            histogram,
+        }
+        enum change-kind {
+            equal,
+            insert,
+            delete,
+        }
+        record compare-options {
+            granularity: granularity,
+            algorithm: algorithm,
+            /// Treat "\r\n" and "\n" line ends as equal.
+            ignore-cr: bool,
+            /// 1..10000 runs returned; stats always cover the whole diff.
+            max-runs: u32,
+        }
+        /// Offsets are UTF-8 byte offsets (not UTF-16 indices); ends are exclusive.
+        /// Token indexes are 0-based (line granularity: line number - 1).
+        record diff-run {
+            kind: change-kind,
+            old-start: u32,
+            old-end: u32,
+            new-start: u32,
+            new-end: u32,
+            old-token: u32,
+            new-token: u32,
+            tokens: u32,
+        }
+        record diff-stats {
+            equal: u32,
+            inserted: u32,
+            deleted: u32,
+        }
+        record diff-result {
+            identical: bool,
+            old-tokens: u32,
+            new-tokens: u32,
+            stats: diff-stats,
+            runs: list<diff-run>,
+            truncated: bool,
+        }
+        record unified-options {
+            algorithm: algorithm,
+            ignore-cr: bool,
+            /// 0..100 unchanged lines around each change.
+            context: u32,
+            /// Shown after --- and +++ ; no line breaks or control characters except tab.
+            old-label: string,
+            new-label: string,
+        }
+
+        /// Ordered equal/insert/delete runs. Old + new text at most 4 MiB together.
+        compare: func(old-text: string, new-text: string, options: compare-options) -> result<diff-result, toolkit-error>;
+        /// Unified diff ("" when identical), marking a missing final newline.
+        unified: func(old-text: string, new-text: string, options: unified-options) -> result<string, toolkit-error>;
+    }
+}

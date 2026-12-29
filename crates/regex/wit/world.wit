@@ -1,0 +1,76 @@
+package toolkit:regex@0.1.0;
+
+world regex {
+    export api: interface {
+        // Shared toolkit error shape (identical in every M1+ world; no import).
+        enum error-code {
+            invalid-input,
+            unsupported-format,
+            unsupported-operation,
+            limit-exceeded,
+            malformed-data,
+            integrity-error,
+            encrypted,
+            not-found,
+            internal-error,
+        }
+        record toolkit-error {
+            code: error-code,
+            message: string,
+            offset: option<u32>,
+        }
+
+        /// Rust `regex` syntax (no look-around or backreferences; matching is linear-time).
+        record regex-flags {
+            case-insensitive: bool,
+            /// ^ and $ match at line starts/ends.
+            multi-line: bool,
+            /// . also matches \n.
+            dot-matches-new-line: bool,
+        }
+        /// All offsets are UTF-8 byte offsets into the input (not UTF-16 indexes); ends exclusive.
+        record capture {
+            /// Group number (1-based; group 0 is the whole match).
+            group: u32,
+            name: option<string>,
+            start: u32,
+            end: u32,
+            text: string,
+        }
+        record regex-match {
+            start: u32,
+            end: u32,
+            text: string,
+            /// Only groups that took part in this match.
+            captures: list<capture>,
+        }
+        record match-list {
+            matches: list<regex-match>,
+            /// All matches in the input, including those beyond max-matches.
+            total: u32,
+            truncated: bool,
+            /// Number of capture groups in the pattern (excluding group 0).
+            groups: u32,
+        }
+        enum replacement-mode {
+            /// The replacement is inserted as is ("$" has no meaning).
+            literal,
+            /// $1, ${name} and $$ expand (Rust regex replacement syntax).
+            expand,
+        }
+        record replace-options {
+            mode: replacement-mode,
+            /// 0 replaces every match.
+            max-replacements: u32,
+        }
+        record replace-result {
+            text: string,
+            replacements: u32,
+        }
+
+        /// Input at most 4 MiB, pattern at most 8 KiB, 1..10000 matches returned.
+        find: func(input: string, pattern: string, %flags: regex-flags, max-matches: u32) -> result<match-list, toolkit-error>;
+        /// Output at most 16 MiB; replacement at most 64 KiB.
+        replace: func(input: string, pattern: string, %flags: regex-flags, replacement: string, options: replace-options) -> result<replace-result, toolkit-error>;
+    }
+}

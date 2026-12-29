@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, rmSync, existsSync, writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
@@ -57,4 +57,149 @@ test("convert and resize outputs are inspected by the same component", () => {
     assert.notEqual(collision.status, 0);
     assert.ok(existsSync(webp));
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+const ABC_SHA256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+const ABC_BLAKE3 = "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85";
+function cli(args, input) {
+  return spawnSync(binary, ["--components", components, ...args], { input, encoding: "utf8" });
+}
+test("hash digest: stdin, several algorithms in one pass, text format", () => {
+  const r = cli(["hash", "digest", "-", "-a", "sha256", "-a", "blake3"], "abc");
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), { bytes: 3, digests: [{ algorithm: "sha256", hex: ABC_SHA256 }, { algorithm: "blake3", hex: ABC_BLAKE3 }] });
+  const t = cli(["hash", "digest", "-", "--format", "text"], "abc");
+  assert.equal(t.stdout, ABC_SHA256 + "  -\n");
+  // Parity with the inspect component on a real file.
+  const inspected = JSON.parse(run("inspect", "file", fixture)).sha256;
+  assert.equal(JSON.parse(run("hash", "digest", fixture)).digests[0].hex, inspected);
+});
+test("hash verify and the exit-code policy", () => {
+  const ok = cli(["hash", "verify", "-", "-a", "sha256", "--expected", ABC_SHA256.toUpperCase()], "abc");
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(JSON.parse(ok.stdout).matches, true);
+  // 1: valid question, negative answer (result still printed).
+  const mismatch = cli(["hash", "verify", "-", "-a", "sha256", "--expected", ABC_SHA256], "abd");
+  assert.equal(mismatch.status, 1);
+  assert.equal(JSON.parse(mismatch.stdout).matches, false);
+  // 2: usage error from clap.
+  assert.equal(cli(["hash", "digest", "-", "-a", "md5"], "abc").status, 2);
+  // 3: file I/O.
+  assert.equal(cli(["hash", "digest", join(root, "examples", "missing.bin")]).status, 3);
+  // 4: rejected by the guest (structured error with code and offset)...
+  const bad = cli(["hash", "verify", "-", "-a", "sha256", "--expected", "0x" + ABC_SHA256.slice(2)], "abc");
+  assert.equal(bad.status, 4);
+  assert.match(bad.stderr, /^toolkit: invalid-input: .*hexadecimal.* \(at 1\)\n$/);
+  assert.equal(bad.stdout, "");
+  // ...and by host-side checks (string-error module, invalid UTF-8).
+  const top = cli(["text", "analyze", "-", "--top", "101"], "a");
+  assert.equal(top.status, 4);
+  assert.equal(top.stderr, "toolkit: invalid-input: top must be between 0 and 100\n");
+  const notImage = cli(["image", "info", "-"], "plain text");
+  assert.equal(notImage.status, 4);
+  assert.match(notImage.stderr, /^toolkit: unsupported-format: /);
+  assert.equal(spawnSync(binary, ["--components", components, "text", "analyze", "-"], { input: Buffer.from([0xff]) }).status, 4);
+  // 5: component missing.
+  const missing = spawnSync(binary, ["--components", join(root, "examples"), "hash", "digest", "-"], { input: "a", encoding: "utf8" });
+  assert.equal(missing.status, 5);
+  assert.match(missing.stderr, /pnpm run build hash/);
+});
+test("diff: compare JSON and exit status, unified output applies with patch(1)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "toolkit-diff-"));
+  try {
+    const a = join(dir, "before.txt"), b = join(dir, "after.txt");
+    const old = "alpha\nbeta\ngamma\n" + Array.from({ length: 20 }, (_, i) => "line " + i + "\n").join("") + "end";
+    const neu = "alpha\nBETA\ngamma\n" + Array.from({ length: 20 }, (_, i) => "line " + (i === 15 ? "fifteen" : i) + "\n").join("") + "end\n";
+    writeFileSync(a, old);
+    writeFileSync(b, neu);
+    const same = cli(["diff", "compare", a, a]);
+    assert.equal(same.status, 0, same.stderr);
+    assert.equal(JSON.parse(same.stdout).identical, true);
+    const r = cli(["diff", "compare", a, b]);
+    assert.equal(r.status, 1, r.stderr);
+    const j = JSON.parse(r.stdout);
+    assert.deepEqual(j.stats, { equal: 21, inserted: 3, deleted: 3 });
+    const del = j.runs.find(x => x.kind === "delete");
+    assert.equal(Buffer.from(old).subarray(del.oldStart, del.oldEnd).toString(), "beta\n");
+
+    const u = cli(["diff", "unified", a, b, "--old-label", "before.txt", "--new-label", "after.txt"]);
+    assert.equal(u.status, 1, u.stderr);
+    assert.match(u.stdout, /^--- before\.txt\n\+\+\+ after\.txt\n@@ -1,5 \+1,5 @@\n alpha\n-beta\n\+BETA\n/);
+    assert.match(u.stdout, /-end\n\\ No newline at end of file\n\+end\n$/);
+    const patchFile = join(dir, "change.patch");
+    writeFileSync(patchFile, u.stdout);
+    const patched = spawnSync("patch", ["-s", "-o", join(dir, "patched.txt"), a, patchFile], { encoding: "utf8" });
+    if (patched.error?.code === "ENOENT") return; // patch(1) not installed
+    assert.equal(patched.status, 0, patched.stderr + patched.stdout);
+    assert.equal(readFileSync(join(dir, "patched.txt"), "utf8"), neu);
+
+    // Labels cannot inject lines; both inputs from stdin is refused.
+    const evil = cli(["diff", "unified", a, b, "--old-label", "x\n+++ y"]);
+    assert.equal(evil.status, 4);
+    assert.match(evil.stderr, /invalid-input/);
+    assert.equal(cli(["diff", "compare", "-", "-"], "a").status, 4);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+test("encoding: transcode, BOM output, strict/replace policies, bom and list", () => {
+  const dir = mkdtempSync(join(tmpdir(), "toolkit-enc-"));
+  try {
+    const legacy = join(dir, "legacy.txt");
+    writeFileSync(legacy, Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a])); // "café\n" in windows-1252
+    const d = spawnSync(binary, ["--components", components, "encoding", "decode", legacy, "--from", "windows-1252"]);
+    assert.equal(d.status, 0, d.stderr.toString());
+    assert.equal(d.stdout.toString(), "café\n");
+    const out = join(dir, "utf16.txt");
+    const t = cli(["encoding", "transcode", legacy, "--from", "latin1", "--to", "utf-16le", "--write-bom", "-o", out]);
+    assert.equal(t.status, 0, t.stderr);
+    assert.deepEqual([...readFileSync(out)], [0xff, 0xfe, 0x63, 0, 0x61, 0, 0x66, 0, 0xe9, 0, 0x0a, 0]);
+    // Round trip back through the BOM.
+    const back = spawnSync(binary, ["--components", components, "encoding", "decode", out, "--from", "utf-8"]);
+    assert.equal(back.stdout.toString(), "café\n"); // the UTF-16LE BOM overrides the label (sniff)
+    // Strict decoding refuses invalid UTF-8 with the byte offset; replace warns on stderr.
+    const strict = cli(["encoding", "decode", legacy, "--from", "utf-8"]);
+    assert.equal(strict.status, 4);
+    assert.match(strict.stderr, /malformed-data: Invalid UTF-8 byte sequence \(at 3\)/);
+    const replaced = cli(["encoding", "decode", legacy, "--from", "utf-8", "--policy", "replace"]);
+    assert.equal(replaced.status, 0);
+    assert.equal(replaced.stdout, "caf\ufffd\n");
+    assert.match(replaced.stderr, /warning: 1 malformed/);
+    const unmappable = cli(["encoding", "encode", "-", "--to", "windows-1252"], "a😀");
+    assert.equal(unmappable.status, 4);
+    const q = cli(["encoding", "encode", "-", "--to", "windows-1252", "--unmappable", "question-mark"], "a😀");
+    assert.equal(q.stdout, "a?");
+    assert.deepEqual(JSON.parse(cli(["encoding", "bom", out]).stdout), { bom: "utf-16le", bomLength: 2, validUtf8: false, utf8ErrorOffset: 0, asciiOnly: false });
+    assert.equal(JSON.parse(cli(["encoding", "list"]).stdout).length, 39);
+    assert.equal(cli(["encoding", "decode", legacy, "--from", "klingon"]).status, 4);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+test("regex: find JSON with grep-like exit status, replace with expansion and --literal", () => {
+  const input = "Grüße 2026-12-29\nfoo 2027-01-02\n";
+  const f = cli(["regex", "find", "-", "-p", "(?m)^\\w+", "--max-matches", "5"], input);
+  assert.equal(f.status, 0, f.stderr);
+  const j = JSON.parse(f.stdout);
+  assert.deepEqual(j.matches.map(m => [m.start, m.text]), [[0, "Grüße"], [19, "foo"]]);
+  assert.equal(cli(["regex", "find", "-", "-p", "xyz"], input).status, 1);
+  assert.equal(JSON.parse(cli(["regex", "find", "-", "-i", "-p", "GRÜSSE|grüße"], input).stdout).total, 1);
+  const r = cli(["regex", "replace", "-", "-p", "(\\d{4})-(\\d{2})-(\\d{2})", "-r", "$3.$2.$1"], input);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, "Grüße 29.12.2026\nfoo 02.01.2027\n");
+  assert.match(r.stderr, /2 replacement/);
+  assert.equal(cli(["regex", "replace", "-", "-p", "\\s+", "-r", "$0", "--literal"], "a  b").stdout, "a$0b");
+  const bad = cli(["regex", "find", "-", "-p", "(unclosed"], input);
+  assert.equal(bad.status, 4);
+  assert.match(bad.stderr, /invalid-input: Invalid pattern/);
+});
+test("markdown: analyze JSON and safe HTML output", () => {
+  const md = "# Title\n\n[ok](./a.md) [bad](javascript:x) [missing][ref]\n\n<script>x</script>\n";
+  const a = cli(["markdown", "analyze", "-"], md);
+  assert.equal(a.status, 0, a.stderr);
+  const j = JSON.parse(a.stdout);
+  assert.deepEqual(j.headings, [{ level: 1, text: "Title", line: 1 }]);
+  assert.deepEqual(j.undefinedReferences.map(u => u.label), ["ref"]);
+  assert.equal(j.rawHtml, 1);
+  const h = cli(["markdown", "html", "-"], md);
+  assert.equal(h.status, 0, h.stderr);
+  assert.equal(h.stdout, '<h1>Title</h1>\n<p><a href="./a.md">ok</a> <a href="#">bad</a> [missing][ref]</p>\n&lt;script&gt;x&lt;/script&gt;\n');
+  assert.match(h.stderr, /1 raw HTML piece\(s\) escaped, 1 unsafe URL\(s\) blocked/);
+  assert.equal(cli(["markdown", "html", "-", "--raw-html", "drop"], "<i>x</i>\n").stdout, "<p>x</p>\n");
+  assert.equal(cli(["markdown", "html", "-"], Buffer.from([0x23, 0xff])).status, 4); // input is not UTF-8
 });

@@ -1,6 +1,6 @@
 //! Unicode-aware text processing.
 use std::collections::BTreeMap;
-use toolkit_common::{check_bytes, TEXT_MAX_BYTES, TOP_MAX};
+use toolkit_common::{check_input, ToolkitError, TEXT_MAX_BYTES, TOP_MAX};
 use unicode_normalization::UnicodeNormalization;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -25,10 +25,10 @@ pub enum Normalization {
     Nfkc,
 }
 
-pub fn analyze(input: &str, top: u32) -> Result<Analysis, String> {
-    check_bytes(input.len(), TEXT_MAX_BYTES)?;
+pub fn analyze(input: &str, top: u32) -> Result<Analysis, ToolkitError> {
+    check_input(input.len(), TEXT_MAX_BYTES)?;
     if top > TOP_MAX {
-        return Err(format!("top must be between 0 and {TOP_MAX}"));
+        return Err(ToolkitError::invalid(format!("top must be between 0 and {TOP_MAX}")));
     }
     let mut frequency = BTreeMap::<String, u32>::new();
     let mut words = 0u32;
@@ -56,8 +56,8 @@ pub fn analyze(input: &str, top: u32) -> Result<Analysis, String> {
     })
 }
 
-pub fn normalize(input: &str, form: Normalization) -> Result<String, String> {
-    check_bytes(input.len(), TEXT_MAX_BYTES)?;
+pub fn normalize(input: &str, form: Normalization) -> Result<String, ToolkitError> {
+    check_input(input.len(), TEXT_MAX_BYTES)?;
     // Bound the normalized output too (compatibility characters can expand).
     let chars: Box<dyn Iterator<Item = char> + '_> = match form {
         Normalization::Nfc => Box::new(input.nfc()),
@@ -66,7 +66,7 @@ pub fn normalize(input: &str, form: Normalization) -> Result<String, String> {
     let mut output = String::new();
     for ch in chars {
         if output.len() + ch.len_utf8() > TEXT_MAX_BYTES {
-            return Err("Normalized output exceeds text byte limit".into());
+            return Err(ToolkitError::limit(format!("Normalized output exceeds {TEXT_MAX_BYTES} bytes")));
         }
         output.push(ch);
     }
@@ -76,11 +76,12 @@ pub fn normalize(input: &str, form: Normalization) -> Result<String, String> {
 #[cfg(target_arch = "wasm32")]
 mod component {
     wit_bindgen::generate!({ world: "text" });
-    use exports::api::{Analysis, Guest, Normalization, WordCount};
+    use exports::api::{Analysis, Guest, Normalization, ToolkitError, WordCount};
+    toolkit_common::wit_error!(exports::api);
 
     struct Component;
     impl Guest for Component {
-        fn analyze(input: String, top: u32) -> Result<Analysis, String> {
+        fn analyze(input: String, top: u32) -> Result<Analysis, ToolkitError> {
             let a = super::analyze(&input, top)?;
             Ok(Analysis {
                 bytes: a.bytes,
@@ -94,11 +95,11 @@ mod component {
                 }).collect(),
             })
         }
-        fn normalize(input: String, form: Normalization) -> Result<String, String> {
-            super::normalize(&input, match form {
+        fn normalize(input: String, form: Normalization) -> Result<String, ToolkitError> {
+            Ok(super::normalize(&input, match form {
                 Normalization::Nfc => super::Normalization::Nfc,
                 Normalization::Nfkc => super::Normalization::Nfkc,
-            })
+            })?)
         }
     }
     export!(Component);
@@ -127,7 +128,11 @@ mod tests {
         let a = analyze("", 0).unwrap();
         assert_eq!((a.words, a.lines), (0, 0));
         assert!(a.top_words.is_empty());
-        assert!(analyze("hello", TOP_MAX + 1).is_err());
-        assert!(analyze(&"a".repeat(TEXT_MAX_BYTES + 1), 0).is_err());
+        use toolkit_common::ErrorCode;
+        assert_eq!(analyze("hello", TOP_MAX + 1).unwrap_err().code, ErrorCode::InvalidInput);
+        assert_eq!(analyze(&"a".repeat(TEXT_MAX_BYTES + 1), 0).unwrap_err().code, ErrorCode::LimitExceeded);
+        // NFKC can expand (U+FDFA is 3 bytes and becomes 33): the output cap applies.
+        let expanding = "\u{FDFA}".repeat(TEXT_MAX_BYTES / 3);
+        assert_eq!(normalize(&expanding, Normalization::Nfkc).unwrap_err().code, ErrorCode::LimitExceeded);
     }
 }

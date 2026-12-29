@@ -1,12 +1,29 @@
-# API reference v0.1.0
+# API reference
 
 The authoritative language-independent contracts are in each crate's `wit/world.wit`. Each world exports one named `api` interface and imports nothing. Rust guest bindings are generated from WIT at compilation. Jco and Wasmtime generate host bindings from the same shapes.
 
-WIT types map to ordinary JS values: `list<u8>` → Uint8Array, string → string, u32/u8 → number, enum → string, records → objects with camelCase field names. A function returning WIT `result<T, string>` returns T on success and throws on error in Jco; in Rust it yields a nested runtime result and guest result. The SDK converts worker errors into rejected promises.
+WIT types map to ordinary JS values: `list<u8>` → Uint8Array, string → string, u32/u8 → number, enum → string, records → objects with camelCase field names. A function returning WIT `result<T, E>` returns T on success and throws on error in Jco (the thrown error's `payload` is E); `option<T>` is `undefined` when absent. In Rust it yields a nested runtime result and guest result.
 
-## text@0.1.0
+Modules: [text](#text020), [inspect](#inspect020), [image](#image020), [hash](#hash010), [diff](#diff010), [encoding](#encoding010), [regex](#regex010), [markdown](#markdown010). Also: [errors](#errors), [CLI exit codes](#cli-exit-codes), [versioning](#versioning).
 
-`analyze(input: string, top: u32) -> result<analysis, string>`
+## Errors
+
+The SDK rejects every failed call with a `ToolkitError` (exported by `apps/sdk/sdk.js`):
+
+| Field | Meaning |
+|---|---|
+| `kind` | `argument` (rejected by the SDK before the worker), `load` (module could not be fetched or compiled), `guest` (the module refused the input), `trap` (the module crashed), `timeout`, `cancelled`, `worker` |
+| `code` | For `guest` errors: `invalid-input`, `unsupported-format`, `unsupported-operation`, `limit-exceeded`, `malformed-data`, `integrity-error`, `encrypted`, `not-found` or `internal-error` |
+| `offset` | When the error has a position: a UTF-8 **byte** offset into the text or bytes argument it concerns (use `utf8Index` in `apps/shared/text.js` to map it to a JS string index) |
+| `module`, `operation` | Where it happened |
+
+Every operation returns the WIT record `toolkit-error {code, message, offset}` on failure (text, inspect and image since 0.2.0; 0.1.0 returned a plain message string). Every argument is checked against `catalog.js` (types, ranges, enums, record fields, total input bytes) in the page and again in the worker.
+
+Offsets and ranges in results (diff runs, regex matches, Markdown references) are likewise UTF-8 byte offsets, never UTF-16 indexes.
+
+## text@0.2.0
+
+`analyze(input: string, top: u32) -> result<analysis, toolkit-error>`
 
 Input must be no more than 4 MiB UTF-8. `top` can be 0..100. Analysis fields:
 - bytes: UTF-8 encoded length
@@ -18,13 +35,15 @@ Input must be no more than 4 MiB UTF-8. `top` can be 0..100. Analysis fields:
 - topWords: array of {word, count}, sorted by count descending then word ascending; deterministic lexical tie break
 - No stemming, language-specific segmentation tuning, or full Unicode case folding. Counts are based on original input.
 
-`normalize(input: string, form: "nfc" | "nfkc") -> result<string, string>`
+`normalize(input: string, form: "nfc" | "nfkc") -> result<string, toolkit-error>`
 
 NFC canonical composition; NFKC compatibility composition (may change characters such as full-width letters and ligatures). Both input and result are limited to 4 MiB UTF-8.
 
-## inspect@0.1.0
+Errors: input or normalized output over 4 MiB → `limit-exceeded`; `top` over 100 → `invalid-input`.
 
-`file(input: list<u8>) -> result<file-info, string>`
+## inspect@0.2.0
+
+`file(input: list<u8>) -> result<file-info, toolkit-error>`
 
 Up to 64 MiB bytes. Returns:
 - bytes: input length (u32)
@@ -37,23 +56,115 @@ Up to 64 MiB bytes. Returns:
 
 Recognizes PNG, JPEG, GIF, WebP, RIFF WAVE, FLAC, Ogg, PDF, ZIP-family containers, gzip, ELF, core WASM/component signatures, ISO BMFF header, JSON, UTF-8-like text, unknown and empty. JSON parsing is attempted on text up to 4 MiB. ZIP-based document formats are deliberately not unpacked or identified more specifically. Signature detection does not validate checksums, parse full files, or establish that a file is safe. ISO BMFF (MP4/HEIF/MOV family) is intentionally not narrowed to a media kind. PNG/GIF width and height are only header hints.
 
-## image@0.1.0
+Errors: input over 64 MiB → `limit-exceeded`. Any other input, including empty or unrecognized data, is a result, not an error.
+
+## image@0.2.0
 
 Supported source and target formats: png, jpeg, webp.
 
-`probe(input: list<u8>) -> result<image-info, string>`
+`probe(input: list<u8>) -> result<image-info, toolkit-error>`
 Returns width, height, format from the decoder header. No full pixel validation.
 
-`convert(input: list<u8>, target: format, quality: u8) -> result<list<u8>, string>`
+`convert(input: list<u8>, target: format, quality: u8) -> result<list<u8>, toolkit-error>`
 Decodes and re-encodes a still image. JPEG quality is 1..100 (ignored for PNG/WebP but must still be in range). PNG and WebP use lossless encoders; JPEG is lossy. The working pixel representation is 8-bit RGBA and JPEG composites transparency over white.
 
-`resize(input: list<u8>, width: u32, height: u32, target: format, quality: u8) -> result<list<u8>, string>`
+`resize(input: list<u8>, width: u32, height: u32, target: format, quality: u8) -> result<list<u8>, toolkit-error>`
 Resizes to exact output dimensions using triangle filtering; does not preserve aspect ratio unless matching requested dimensions. Encodes as above.
 
 Limits: source buffer max 32 MiB, max 8,192 px per edge and 16 million pixels (source & target), 128 MiB decoder allocation request limit where the decoder supports it, 64 MiB post-encoding output limit. The output cap is checked after encoding and is not a strict peak memory cap. Browser workers use timeout/cancellation, not a hard guest heap quota. The CLI has a Wasmtime linear-memory limit per memory plus fuel limits.
 
 Still image processing only. Animated PNG/WebP may yield a single decoded frame or be rejected by the codec. Metadata, ICC profiles, EXIF orientation and animation are not explicitly preserved; no automatic EXIF rotation, HDR or color-profile transforms. Conversion is not guaranteed to preserve exact appearance for color-managed or high-bit-depth inputs. Do not use for archival fidelity. This starter is not a production-hardened decoder service.
 
+Errors: not PNG/JPEG/WebP, or a codec feature the decoder does not support → `unsupported-format`; damaged or truncated data → `malformed-data`; source over 32 MiB, dimensions over the caps or encoded output over 64 MiB → `limit-exceeded`; zero target dimensions or quality outside 1..100 → `invalid-input`.
+
+## hash@0.1.0
+
+Algorithms: `sha256`, `sha512`, `blake3` (32-byte output). Input at most 64 MiB.
+
+`digest(input: list<u8>, algorithm) -> result<digest-result, toolkit-error>`
+Returns `{algorithm, digest: Uint8Array, hex}` (lowercase hex).
+
+`digest-many(input: list<u8>, algorithms: list<algorithm>) -> result<list<digest-result>, toolkit-error>`
+1 to 3 distinct algorithms, computed in one pass over the input; results in request order. An empty or repeated list is `invalid-input`.
+
+`verify(input: list<u8>, algorithm, expected-hex: string) -> result<verify-result, toolkit-error>`
+Returns `{algorithm, matches, expectedHex, actualHex}`; `expectedHex` is normalized to lowercase. The expected value must be hex of exactly the algorithm's length (either case, no spaces or `0x`); otherwise `invalid-input` with the offset of the first bad character. A mismatch is a result (`matches: false`), not an error.
+
+Checksums detect accidental changes. They only prove authenticity if the expected value comes from a trusted source; this module does no signatures or password hashing.
+
+## diff@0.1.0
+
+Old and new text together at most 4 MiB; at most 200,000 tokens (lines or words) per side.
+
+`compare(old-text, new-text, options) -> result<diff-result, toolkit-error>`
+
+Options: `granularity` `line` | `word`; `algorithm` `myers` | `patience` | `histogram`; `ignoreCr` (treat CRLF and LF line ends as equal); `maxRuns` 1..10000.
+
+- Lines include their terminator. Words are maximal runs of whitespace or of non-whitespace, so runs cover the text exactly.
+- Result: `{identical, oldTokens, newTokens, stats: {equal, inserted, deleted}, runs, truncated}`. Each run is `{kind: equal|insert|delete, oldStart, oldEnd, newStart, newEnd, oldToken, newToken, tokens}`: byte ranges into each text, first token index on each side, and the number of tokens. A replacement is a delete run followed by an insert run.
+- At most `maxRuns` runs are returned (`truncated: true` beyond that); `stats` always cover the whole comparison.
+- Myers uses a heuristic with a built-in work limit, so very different inputs return a correct but not necessarily minimal diff instead of taking quadratic time.
+
+`unified(old-text, new-text, options) -> result<string, toolkit-error>`
+
+Options: `algorithm`, `ignoreCr`, `context` 0..100 lines, `oldLabel`, `newLabel` (≤ 1024 bytes, no control characters except tab). Output follows GNU `diff -u` conventions (hunk ranges, `\ No newline at end of file`) and applies with `patch -p0`; empty when the texts are identical. Output at most 16 MiB.
+
+## encoding@0.1.0
+
+Encodings and labels follow the [WHATWG Encoding Standard](https://encoding.spec.whatwg.org/), as browsers do: `latin1`, `iso-8859-1` and `ascii` all mean **windows-1252**. The `replacement` encoding is not offered. Input at most 16 MiB, output at most 32 MiB. An unknown label is `unsupported-format`.
+
+`decode(input: list<u8>, label, options) -> result<decode-result, toolkit-error>`
+Options: `policy` `strict` (malformed bytes are `malformed-data`, offset = first bad byte) | `replace` (each malformed sequence becomes U+FFFD and is counted); `bom` `sniff` (a UTF-8/UTF-16 BOM overrides the label and is removed, as browsers do) | `remove` (only a BOM of the label's own encoding is removed) | `keep`. Returns `{text, encoding, bom, bomRemoved, replacements}`; `encoding` is the canonical name actually used.
+
+`encode(text, label, options) -> result<encode-result, toolkit-error>`
+Options: `policy` for characters the target cannot represent: `strict` (`invalid-input`, offset = UTF-8 byte offset in the text) | `question-mark` | `html-reference` (`&#NNNN;`, what browsers send in forms); `writeBom` (UTF-8 and UTF-16 only). UTF-16LE/BE output is supported (unlike the WHATWG encoders). Returns `{bytes, encoding, bomWritten, replacements}`.
+
+`transcode(input, from-label, to-label, decode-options, encode-options)` decodes then encodes in one call. `inspect-bom(input)` returns `{bom, bomLength, validUtf8, utf8ErrorOffset, asciiOnly}`; it does **not** guess legacy encodings. `list-encodings()` returns the 39 supported encodings as `{name, canEncode}`.
+
+## regex@0.1.0
+
+Rust [`regex`](https://docs.rs/regex/1/regex/#syntax) syntax. Matching uses finite automata and takes time linear in the input: there is no catastrophic backtracking, and in exchange no look-around and no backreferences. `\w`, `\d`, `\s` and `\b` are Unicode-aware; POSIX classes such as `[[:alpha:]]` are ASCII-only.
+
+Flags record: `caseInsensitive`, `multiLine` (`^`/`$` at line boundaries), `dotMatchesNewLine`. Inline flags such as `(?i)` also work.
+
+Limits: input 4 MiB, pattern 8 KiB, at most 64 groups, nesting depth 100, compiled program 2 MiB (`limit-exceeded` for patterns such as `\w{1000}{1000}`), lazy-DFA cache 4 MiB, returned text and replacement output 16 MiB each, replacement string 64 KiB. Syntax errors are `invalid-input`, with the parser's message (including a caret line).
+
+`find(input, pattern, flags, max-matches: 1..10000) -> result<match-list, toolkit-error>`
+Returns `{matches, total, truncated, groups}`. Each match is `{start, end, text, captures}`; captures list only groups that took part, as `{group, name, start, end, text}`. `total` counts every match in the input. Empty matches never split a UTF-8 character.
+
+`replace(input, pattern, flags, replacement, options) -> result<replace-result, toolkit-error>`
+Options: `mode` `expand` (`$1`, `${name}`, `$$`; note `$1a` means the group named `1a`, write `${1}a`) | `literal`; `maxReplacements` (0 = all). Returns `{text, replacements}`.
+
+## markdown@0.1.0
+
+CommonMark via [pulldown-cmark](https://github.com/pulldown-cmark/pulldown-cmark), plus the GitHub extensions tables, strikethrough, task lists and footnotes. Input at most 4 MiB.
+
+`analyze(input) -> result<markdown-info, toolkit-error>`
+Returns words, `headings` `{level, text, line}`, `links` `{url, title, kind: inline|reference|autolink|email, image, line}`, `codeBlocks` `{language, lines, line}`, `undefinedReferences` `{label, offset, line}` (reference links like `[text][label]` without a definition), `tasksTotal`, `tasksDone`, `tables`, `rawHtml` and `truncated`. Lines are 1-based. Each list holds at most 2,000 entries (`truncated: true`); the counts stay exact.
+
+`to-html(input, options) -> result<render-result, toolkit-error>`
+Options: `rawHtml` `escape` (raw HTML is shown as text) | `drop`; `gfm` (the extensions above). Returns `{html, rawHtml, blockedUrls}`; output at most 16 MiB. The HTML is safe by construction:
+
+- raw HTML from the input never reaches the output;
+- link and image URLs must be relative, `#fragment`, `http:`, `https:` or (links only) `mailto:`, or for images `data:image/png|gif|jpeg|webp`; others (e.g. `javascript:`, `data:text/html`, SVG) are replaced by `#` (links) or an empty `src` (images) and counted;
+- heading attributes (`{#id .class}`) are not enabled, so the input cannot set ids or classes, and table column alignment is not rendered, so the output has no `style` attributes and needs no `'unsafe-inline'`.
+
+Still treat it as untrusted content: show it in a sandboxed frame, as the Markdown microapp does (`<iframe sandbox="" srcdoc=…>`).
+
+## CLI exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Success |
+| 1 | Negative result: `hash verify` mismatch, `diff` texts differ, `regex find` found nothing |
+| 2 | Usage error (bad arguments) |
+| 3 | File I/O error (cannot read input or create output; outputs are never overwritten) |
+| 4 | Input rejected: over a limit, not UTF-8 where text is required, or refused by the module (message shows its code and byte offset) |
+| 5 | Component missing or not the expected version (`pnpm run build <module>`) |
+| 6 | Component failure (trap, fuel or memory exhausted) or internal error |
+
+Results go to stdout; diagnostics and warnings (e.g. replacement counts) go to stderr.
+
 ## Versioning
 
-The package version and deployment folder are pinned to 0.1.0. The CLI has separate matching component version constants; the browser SDK reads `catalog.js`. An exported interface change requires coordinated WIT, host and guest updates, a new semver version and release path. Do not mutate a published immutable release.
+text, inspect and image are at 0.2.0 (0.2.0 changed their error type: a breaking change, so they got a new version and deployment folder); the other modules are at 0.1.0. Each module's version must agree in four places: `catalog.js`, the WIT `package` line, the crate's Cargo version and `VERSION` in `hosts/cli/src/modules/<module>.rs`. `pnpm run build` refuses to build when they differ (`scripts/versions.mjs`), and `tests/host.test.mjs` checks the same. An exported interface change requires coordinated WIT, host and guest updates, a new semver version and release path. Do not mutate a published immutable release.

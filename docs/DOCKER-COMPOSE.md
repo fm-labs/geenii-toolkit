@@ -185,7 +185,7 @@ BASE=http://127.0.0.1:8080        # or https://toolkit.example.com
 
 curl -fsS  $BASE/healthz                                   # ok
 curl -fsSI $BASE/text-analyze/ | grep -i content-security  # CSP present
-curl -fsSI $BASE/modules/image/0.1.0/image.core.wasm | grep -i content-type   # application/wasm
+curl -fsSI $BASE/modules/image/0.2.0/image.core.wasm | grep -i content-type   # application/wasm
 curl -fsS  $BASE/modules/manifest.json                     # module versions + SHA-256
 ```
 

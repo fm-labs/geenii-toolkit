@@ -49,7 +49,11 @@ export function createTool(module) {
     result.replaceChildren();
     return result;
   }
-  function fail(e) { reset().append(element("div", "error", e?.message || String(e))); }
+  function fail(e) {
+    // Structured guest errors can point at a byte position in the input.
+    const at = Number.isInteger(e?.offset) ? " (at byte " + e.offset + ")" : "";
+    reset().append(element("div", "error", (e?.message || String(e)) + at));
+  }
 
   cancel.addEventListener("click", () => { cancelled = true; toolkit.cancel(module); });
   copy.addEventListener("click", async () => {

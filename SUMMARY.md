@@ -1,19 +1,24 @@
 # Project Summary: geenii-toolkit
 
-*Analysis date: 2026-12-28*
+*Analysis date: 2026-12-28; updated after M1 on 2026-12-29*
 
 ## What it is
 
-This is a local-first processing toolkit and a starter template for a Rust/WebAssembly project. It has three independent Rust libraries:
+This is a local-first processing toolkit and a starter template for a Rust/WebAssembly project. It has eight independent Rust libraries:
 
 - **text**: Unicode analysis and normalization.
 - **inspect**: file-signature detection and SHA-256 hashing.
 - **image**: PNG/JPEG/WebP probe, convert and resize.
+- **hash**: SHA-256/SHA-512/BLAKE3 digests and verification (M1).
+- **diff**: line/word comparison and unified diffs (M1).
+- **encoding**: WHATWG character-encoding decode/encode/transcode (M1).
+- **regex**: linear-time regular-expression find and replace (M1).
+- **markdown**: Markdown analysis and safe HTML rendering (M1).
 
 Each library compiles into its own **WebAssembly Component** with a versioned WIT contract. Two hosts consume the same canonical components:
 
 - a **native CLI** (`toolkit`), built on Wasmtime;
-- four **zero-framework browser microapps** that run Jco-transpiled bindings inside a Web Worker.
+- nine **zero-framework browser microapps** that run Jco-transpiled bindings inside a Web Worker.
 
 The main design rule is that all algorithms live in the guests. The hosts only handle I/O and call the WIT exports by name, so there is no second implementation in JS or in the CLI.
 
@@ -21,7 +26,7 @@ The official project name is **geenii-toolkit**. The UI brand, binary and crates
 
 ## Size and composition
 
-The project has about 1,700 hand-written lines.
+The table below is from the first analysis (before M1, about 1,700 hand-written lines). M1 added five crates, a module file per CLI subcommand, five microapps and their tests; see `docs/IMPLEMENTATION_STATUS.md` for current numbers.
 
 | Area | Files | Lines |
 |---|---|---|
@@ -40,10 +45,10 @@ crates/{text,inspect,image}  (pure Rust, host-independent fns + thin wit_bindgen
         ▼
 wasm-tools component new → validate → reject any WIT `import`
         ▼
-dist/components/<mod>/0.1.0/<mod>.wasm + contract.wit      ← Wasmtime CLI
+dist/components/<mod>/<version>/<mod>.wasm + contract.wit      ← Wasmtime CLI
         │  jco transpile
         ▼
-dist/web/modules/<mod>/0.1.0/{<mod>.js, *.core.wasm, *.d.ts, package.json}  ← Browser Worker
+dist/web/modules/<mod>/<version>/{<mod>.js, *.core.wasm, *.d.ts, package.json}  ← Browser Worker
 ```
 
 ### Rust workspace
@@ -96,7 +101,9 @@ The expansion plan's M0 baseline gate passes; full log and metrics are in `docs/
 | `cargo test` (default members) | ✅ 10/10 (common 2, text 3, inspect 2, image 3) |
 | `pnpm test:cli` (real Wasmtime host) | ✅ 5/5 |
 | `pnpm test:browser` (Chromium + Firefox) | ✅ 10/10 |
-| Reproducible build (clean copy, other path) | ✅ identical hashes for all artifacts |
+| Reproducible build (clean copy, other path) | ✅ identical hashes for all artifacts on the same machine; since M1, macOS vs Linux Docker builds match except one module's data layout |
+
+After M1: host 9, wasm 10, CLI 11, browser 20 (Chromium + Firefox) tests, all passing.
 
 Artifact sizes:
 
@@ -105,6 +112,8 @@ Artifact sizes:
 | text | 254 KB | 253 KB |
 | inspect | 81 KB | 80 KB |
 | image | 797 KB | 796 KB |
+
+(M0 sizes. Since M1 the core module's `name` section is stripped, about 10% smaller; current sizes for all eight modules are in `docs/IMPLEMENTATION_STATUS.md`.)
 
 ## Strengths
 
@@ -118,7 +127,7 @@ Artifact sizes:
 
 1. **~~Stale docs~~ (resolved).** `docs/VALIDATION.md` now reflects the verified state.
 2. **~~Package manager mismatch~~ (resolved).** CI, Docker and the README now use pnpm with `--frozen-lockfile`, pinned through `packageManager`. Rust (`rust-toolchain.toml`) and wasm-tools are pinned too.
-3. **Version duplicated in four places.** The version appears in the Cargo workspace, each WIT `package`, the CLI `*_VERSION` constants and `catalog.js`. Nothing checks that they agree, and a mismatch would only show up at runtime.
+3. **~~Version duplicated in four places~~ (mitigated in M1).** The version still appears in Cargo, each WIT `package`, the CLI module's `VERSION` and `catalog.js`, but `scripts/versions.mjs` makes the build and `test:host` fail when they disagree.
 4. **The CLI has no tests in `cargo test`.** It is not in `default-members` and has no unit tests. It is covered only by `tests/cli.test.mjs`, which needs a release build first.
 5. **Small correctness and robustness nits:**
    - `inspect` treats text containing control characters such as form feed or ESC as `unknown`. JSON detection is skipped for files over 4 MiB.
@@ -132,6 +141,6 @@ Artifact sizes:
 
 ## Suggested next steps
 
-1. Continue with M1 of `expansion-plan.md` (M0 is done).
+1. Continue with M2 of `expansion-plan.md` (M0 and M1 are done).
 2. Add a version-consistency check: a script or test that compares the WIT package versions, the CLI constants and `catalog.js`.
 3. Run `cargo fmt` once (5 files differ today), then add `cargo fmt --check` and `cargo clippy -D warnings` to CI (clippy is already clean). Consider adding fuzz targets for `inspect` and `image`.

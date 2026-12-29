@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { MODULES, moduleURL } from "../apps/sdk/catalog.js";
+import { MODULES, moduleURL, operationNames } from "../apps/sdk/catalog.js";
 
 const base = new URL("../dist/web/modules/", import.meta.url);
 const fixture = new URL("../examples/sample.png", import.meta.url);
@@ -11,9 +11,9 @@ async function api(name) {
   catch (e) { throw new Error("Build " + name + " first: pnpm run build " + name, { cause: e }); }
 }
 test("each generated api exports exactly the catalog's operations", async () => {
-  for (const [name, { operations }] of Object.entries(MODULES)) {
+  for (const name of Object.keys(MODULES)) {
     const exported = Object.keys(await api(name)).sort();
-    assert.deepEqual(exported, [...operations].sort(), name + " exports drifted from apps/sdk/catalog.js");
+    assert.deepEqual(exported, operationNames(name).sort(), name + " exports drifted from apps/sdk/catalog.js");
   }
 });
 test("text component: real Unicode counts, normalization, errors", async () => {
@@ -26,7 +26,8 @@ test("text component: real Unicode counts, normalization, errors", async () => {
   assert.equal(a.lines, 2);
   assert.equal(t.normalize("e\u0301", "nfc"), "é");
   assert.equal(t.normalize("ＡＢＣ ①", "nfkc"), "ABC 1");
-  assert.throws(() => t.analyze("x", 101));
+  assert.deepEqual(guestError(() => t.analyze("x", 101)), { code: "invalid-input", message: "top must be between 0 and 100", offset: undefined });
+  assert.equal(guestError(() => t.normalize("\uFDFA".repeat(1398101), "nfkc")).code, "limit-exceeded"); // NFKC expands 11×
 });
 test("inspect component: signatures, hashes, short headers", async () => {
   const i = await api("inspect");
@@ -36,6 +37,7 @@ test("inspect component: signatures, hashes, short headers", async () => {
   assert.equal(a.headerHex, "61 62 63");
   assert.equal(i.file(new Uint8Array()).kind, "empty");
   assert.equal(i.file(new Uint8Array(await readFile(fixture))).kind, "png");
+  assert.equal(guestError(() => i.file(new Uint8Array(64 * 1024 * 1024 + 1))).code, "limit-exceeded");
 });
 test("image component: conversion, resize and invalid input", async () => {
   const i = await api("image");
@@ -47,10 +49,125 @@ test("image component: conversion, resize and invalid input", async () => {
     assert.deepEqual(i.probe(encoded), { width: 64, height: 40, format });
   }
   assert.deepEqual(i.probe(i.resize(png, 32, 20, "webp", 85)), { width: 32, height: 20, format: "webp" });
-  assert.throws(() => i.convert(new Uint8Array([1, 2, 3]), "png", 85));
-  assert.throws(() => i.resize(png, 0, 20, "png", 85));
+  assert.equal(guestError(() => i.convert(new Uint8Array([1, 2, 3]), "png", 85)).code, "unsupported-format");
+  assert.equal(guestError(() => i.resize(png, 0, 20, "png", 85)).code, "invalid-input");
+  assert.equal(guestError(() => i.resize(png, 9000, 20, "png", 85)).code, "limit-exceeded");
+  assert.equal(guestError(() => i.convert(png, "jpeg", 0)).code, "invalid-input");
+  assert.equal(guestError(() => i.convert(png.slice(0, png.length - 20), "webp", 85)).code, "malformed-data");
 });
-test("manifest lists all three actual generated entries", async () => {
+// Throws the Jco ComponentError and returns its toolkit-error payload.
+function guestError(fn) {
+  try { fn(); } catch (e) { assert.ok(e.payload, "expected a structured guest error, got " + e); return e.payload; }
+  assert.fail("expected an error");
+}
+const utf8 = s => new TextEncoder().encode(s);
+test("hash component: vectors, one-pass digests, verify, structured errors, inspect parity", async () => {
+  const h = await api("hash");
+  const abc = utf8("abc");
+  const vectors = {
+    sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    sha512: "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f",
+    blake3: "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85",
+  };
+  for (const [alg, hex] of Object.entries(vectors)) {
+    const d = h.digest(abc, alg);
+    assert.equal(d.algorithm, alg);
+    assert.equal(d.hex, hex);
+    assert.ok(d.digest instanceof Uint8Array);
+    assert.equal(Buffer.from(d.digest).toString("hex"), hex);
+  }
+  assert.equal(h.digest(new Uint8Array(), "sha256").hex, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+  assert.deepEqual(h.digestMany(abc, ["blake3", "sha256"]).map(d => d.hex), [vectors.blake3, vectors.sha256]);
+  assert.deepEqual(h.verify(abc, "sha256", vectors.sha256.toUpperCase()),
+    { algorithm: "sha256", matches: true, expectedHex: vectors.sha256, actualHex: vectors.sha256 });
+  assert.equal(h.verify(utf8("abd"), "sha256", vectors.sha256).matches, false);
+  assert.deepEqual(guestError(() => h.verify(abc, "sha256", "0x" + vectors.sha256.slice(2))),
+    { code: "invalid-input", message: "Expected digest may contain only hexadecimal digits; found 'x'", offset: 1 });
+  assert.equal(guestError(() => h.verify(abc, "sha512", vectors.sha256)).code, "invalid-input");
+  assert.equal(guestError(() => h.digestMany(abc, [])).offset, undefined);
+  // Independent components agree on SHA-256.
+  const png = new Uint8Array(await readFile(fixture));
+  assert.equal((await api("inspect")).file(png).sha256, h.digest(png, "sha256").hex);
+});
+test("diff component: runs with byte offsets, unified output, structured errors", async () => {
+  const d = await api("diff");
+  const opts = { granularity: "line", algorithm: "myers", ignoreCr: false, maxRuns: 2000 };
+  const old = "Grüße\nzwei\ndrei\n", neu = "Grüße\nZWEI\ndrei\nvier";
+  const r = d.compare(old, neu, opts);
+  assert.equal(r.identical, false);
+  assert.deepEqual(r.stats, { equal: 2, inserted: 2, deleted: 1 });
+  assert.deepEqual(r.runs[0], { kind: "equal", oldStart: 0, oldEnd: 8, newStart: 0, newEnd: 8, oldToken: 0, newToken: 0, tokens: 1 });
+  // UTF-8 byte offsets ("ü", "ß" are 2 bytes each), not UTF-16 indexes.
+  const del = r.runs.find(x => x.kind === "delete");
+  assert.equal(Buffer.from(old).subarray(del.oldStart, del.oldEnd).toString(), "zwei\n");
+  assert.equal(d.compare("a\r\nb\r\n", "a\nb\n", { ...opts, ignoreCr: true }).identical, true);
+  const w = d.compare("one two three", "one 2 three", { ...opts, granularity: "word" });
+  assert.deepEqual(w.runs.map(x => x.kind), ["equal", "delete", "insert", "equal"]);
+  const u = d.unified(old, neu, { algorithm: "patience", ignoreCr: false, context: 1, oldLabel: "a", newLabel: "b" });
+  assert.equal(u, "--- a\n+++ b\n@@ -1,3 +1,4 @@\n Grüße\n-zwei\n+ZWEI\n drei\n+vier\n\\ No newline at end of file\n");
+  assert.equal(d.unified("x\n", "x\n", { algorithm: "myers", ignoreCr: false, context: 3, oldLabel: "a", newLabel: "b" }), "");
+  assert.equal(guestError(() => d.compare("", "", { ...opts, maxRuns: 0 })).code, "invalid-input");
+  assert.deepEqual(guestError(() => d.unified("a", "b", { algorithm: "myers", ignoreCr: false, context: 3, oldLabel: "ok\r", newLabel: "b" })).offset, 2);
+});
+test("encoding component: labels, BOM modes, strict/replace, UTF-16 output, list", async () => {
+  const e = await api("encoding");
+  const strict = { policy: "strict", bom: "sniff" };
+  const d = e.decode(new Uint8Array([0x63, 0x61, 0x66, 0xe9, 0x20, 0x80]), "latin1", strict);
+  assert.deepEqual(d, { text: "café €", encoding: "windows-1252", bom: undefined, bomRemoved: false, replacements: 0 });
+  const sniffed = e.decode(new Uint8Array([0xef, 0xbb, 0xbf, 0x68, 0x69]), "windows-1252", strict);
+  assert.deepEqual([sniffed.text, sniffed.encoding, sniffed.bom, sniffed.bomRemoved], ["hi", "UTF-8", "utf8", true]);
+  assert.deepEqual(guestError(() => e.decode(new Uint8Array([0x6f, 0x6b, 0xff]), "utf-8", strict)),
+    { code: "malformed-data", message: "Invalid UTF-8 byte sequence", offset: 2 });
+  assert.equal(e.decode(new Uint8Array([0x6f, 0x6b, 0xff]), "utf-8", { policy: "replace", bom: "sniff" }).replacements, 1);
+  const le = e.encode("A😀", "utf-16le", { policy: "strict", writeBom: true });
+  assert.deepEqual([...le.bytes], [0xff, 0xfe, 0x41, 0x00, 0x3d, 0xd8, 0x00, 0xde]);
+  assert.equal(guestError(() => e.encode("a😀", "windows-1252", { policy: "strict", writeBom: false })).offset, 1);
+  assert.deepEqual([...e.encode("a😀", "windows-1252", { policy: "html-reference", writeBom: false }).bytes], [...utf8("a&#128512;")]);
+  const t = e.transcode(new Uint8Array([0x93, 0xfa, 0x96, 0x7b]), "shift_jis", "utf-8", strict, { policy: "strict", writeBom: false });
+  assert.equal(new TextDecoder().decode(t.bytes), "日本");
+  assert.equal(guestError(() => e.decode(new Uint8Array(), "klingon", strict)).code, "unsupported-format");
+  assert.deepEqual(e.inspectBom(new Uint8Array([0xfe, 0xff, 0, 0x61])), { bom: "utf16be", bomLength: 2, validUtf8: false, utf8ErrorOffset: 0, asciiOnly: false });
+  // The microapp's encoding menu lists exactly what the component supports.
+  const { ENCODINGS } = await import("../apps/shared/encodings.js");
+  assert.deepEqual(ENCODINGS.map(x => x.name).sort(), e.listEncodings().map(x => x.name).sort());
+});
+test("regex component: byte offsets, captures, empty matches, replace modes, errors", async () => {
+  const r = await api("regex");
+  const F = { caseInsensitive: false, multiLine: false, dotMatchesNewLine: false };
+  const input = "Grüße 2026-12-29 👩‍💻 2027-01-02";
+  const m = r.find(input, "(?P<y>\\d{4})-(\\d{2})", F, 1);
+  assert.equal(m.total, 2);
+  assert.equal(m.truncated, true);
+  assert.equal(m.groups, 2);
+  assert.deepEqual(m.matches[0], { start: 8, end: 15, text: "2026-12", captures: [
+    { group: 1, name: "y", start: 8, end: 12, text: "2026" }, { group: 2, name: undefined, start: 13, end: 15, text: "12" }] });
+  assert.equal(Buffer.from(input).subarray(8, 15).toString(), "2026-12");
+  assert.deepEqual(r.find("é😀", "", F, 10).matches.map(x => x.start), [0, 2, 6]);
+  const exp = r.replace("2026-12-29", "(\\d+)-(\\d+)-(\\d+)", F, "$3.$2.$1 ($$)", { mode: "expand", maxReplacements: 0 });
+  assert.deepEqual(exp, { text: "29.12.2026 ($)", replacements: 1 });
+  assert.equal(r.replace("a.b.c", "\\.", F, "$1", { mode: "literal", maxReplacements: 1 }).text, "a$1b.c");
+  const bad = guestError(() => r.find("x", "(", F, 1));
+  assert.equal(bad.code, "invalid-input");
+  assert.match(bad.message, /unclosed group/);
+  assert.equal(guestError(() => r.find("x", "\\w{1000}{1000}", F, 1)).code, "limit-exceeded");
+  // Linear time: the classic catastrophic-backtracking pattern returns at once.
+  assert.equal(r.find("a".repeat(50_000) + "!", "(a+)+$", F, 1).total, 0);
+});
+test("markdown component: analysis, safe HTML, blocked URLs, structured errors", async () => {
+  const m = await api("markdown");
+  const doc = "# Grüße\n\nSee [a](https://e.com) and [b][nope].\n\n- [x] one\n- [ ] two\n\n```js\nx()\n```\n";
+  const i = m.analyze(doc);
+  assert.deepEqual(i.headings, [{ level: 1, text: "Grüße", line: 1 }]);
+  assert.deepEqual(i.links, [{ url: "https://e.com", title: "", kind: "inline", image: false, line: 3 }]);
+  assert.deepEqual(i.undefinedReferences, [{ label: "nope", offset: Buffer.byteLength("# Grüße\n\nSee [a](https://e.com) and "), line: 3 }]);
+  assert.deepEqual(i.codeBlocks, [{ language: "js", lines: 1, line: 8 }]);
+  assert.deepEqual([i.tasksTotal, i.tasksDone, i.truncated], [2, 1, false]);
+  const r = m.toHtml("<b onclick=x>hi</b> [x](javascript:alert(1))\n", { rawHtml: "escape", gfm: true });
+  assert.deepEqual(r, { html: '<p>&lt;b onclick=x&gt;hi&lt;/b&gt; <a href="#">x</a></p>\n', rawHtml: 2, blockedUrls: 1 });
+  assert.equal(m.toHtml("<b>hi</b>\n", { rawHtml: "drop", gfm: false }).html, "<p>hi</p>\n");
+  assert.equal(guestError(() => m.analyze("a".repeat(4 * 1024 * 1024 + 1))).code, "limit-exceeded");
+});
+test("manifest lists every module's actual generated entries", async () => {
   const m = JSON.parse(await readFile(new URL("manifest.json", base), "utf8"));
   for (const [name, { version }] of Object.entries(MODULES)) {
     assert.equal(m.modules[name].version, version);

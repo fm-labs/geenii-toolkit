@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Find and replace · Toolkit</title>
+  <link rel="stylesheet" href="../shared/style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="../"><span class="mark" aria-hidden="true">T<span>.</span></span><span><strong>toolkit</strong><small>geenii · WASM</small></span></a>
+    <nav class="topbar-nav" aria-label="Toolkit"><a class="back" href="../">← All tools</a><span class="connection"><span class="local-dot"></span> On-device</span></nav>
+  </header>
+  <main class="content">
+    <section class="panel" aria-labelledby="title">
+      <div class="panel-head"><div><p class="eyebrow">REGEX · FIND &amp; REPLACE</p><h1 id="title">Find and replace with patterns.</h1><p>Regular-expression search with highlighted matches and capture groups, and replacement with <code>$1</code> / <code>${name}</code>.</p></div><span class="module-state" id="module-state">Not loaded</span></div>
+      <div class="work-grid">
+        <div class="card">
+          <div class="card-head"><h2>Text and pattern</h2><button class="link-button" id="sample" type="button">Load sample</button></div>
+          <form id="tool-form">
+            <label for="text-input">Text</label>
+            <textarea id="text-input" rows="8" spellcheck="false" placeholder="Paste text here…"></textarea>
+            <label for="pattern">Pattern</label>
+            <input id="pattern" type="text" autocomplete="off" spellcheck="false" placeholder="e.g. (?P<year>\d{4})-(\d{2})-(\d{2})">
+            <fieldset class="checks">
+              <label><input type="checkbox" id="case-insensitive"> Ignore case</label>
+              <label><input type="checkbox" id="multi-line"> ^ $ match at each line</label>
+              <label><input type="checkbox" id="dot-all"> . matches newline</label>
+            </fieldset>
+            <div class="form-row">
+              <div><label for="mode">Action</label><select id="mode"><option value="find">Find</option><option value="replace">Replace all</option></select></div>
+              <div><label for="replacement">Replace with</label><input id="replacement" type="text" autocomplete="off" spellcheck="false" placeholder="e.g. $3.$2.${year}"></div>
+            </div>
+            <fieldset class="checks"><label><input type="checkbox" id="literal"> Insert the replacement literally ($ has no meaning)</label></fieldset>
+            <div class="actions"><button type="submit" class="primary">Run <span aria-hidden="true">→</span></button><button type="button" class="cancel" id="cancel" hidden>Cancel</button></div>
+            <p class="hint">Rust regex syntax: no look-around or backreferences, but matching never hangs. <code>[[:alpha:]]</code> is ASCII-only; use <code>\p{L}</code> for all letters. Up to 4 MiB of text.</p>
+          </form>
+        </div>
+        <div class="card result-card">
+          <div class="card-head"><h2>Result</h2><button class="link-button" id="copy" type="button" hidden>Copy</button></div>
+          <div id="result" class="results" aria-live="polite"><div class="empty"><span class="empty-icon">.*</span><strong>Matches appear here</strong><p>Enter a pattern and run it.</p></div></div>
+        </div>
+      </div>
+    </section>
+    <footer>geenii-toolkit <span>regex@0.1.0</span> <span>•</span> Rust + WebAssembly <span>•</span> No uploads</footer>
+  </main>
+</body>
+</html>

@@ -81,7 +81,7 @@ for (const browserName of BROWSERS) describe(browserName, () => {
   test("launcher links every microapp and loads no module", async () => {
     const s = await open("./");
     const links = await s.page.locator(".launcher a").evaluateAll(as => as.map(a => a.getAttribute("href")));
-    assert.deepEqual(links, ["text-analyze/", "text-normalize/", "image-convert/", "image-resize/"]);
+    assert.deepEqual(links, ["text-analyze/", "text-normalize/", "image-convert/", "image-resize/", "text-diff/", "text-markdown/", "text-regex/", "encoding-convert/", "hash-checksum/"]);
     await s.page.waitForLoadState("networkidle");
     assert.deepEqual(s.moduleRequests(), []);
     await s.close();
@@ -167,6 +167,159 @@ for (const browserName of BROWSERS) describe(browserName, () => {
     assert.equal(bytes.subarray(0, 4).toString("latin1"), "RIFF");
     assert.equal(bytes.subarray(8, 12).toString("latin1"), "WEBP");
     assertOnlyModule(s, "image");
+    await s.close();
+  });
+
+  test("text-diff: line rows from UTF-8 offsets, word marks, unified patch", async () => {
+    const s = await open("text-diff/");
+    const { page } = s;
+    await page.waitForLoadState("networkidle");
+    assert.deepEqual(s.moduleRequests(), []);
+    await submit(page); // sample texts are preloaded
+    await page.locator("#result .diff-lines").waitFor();
+    const rows = await page.locator("#result .diff-row:not(.skip)").evaluateAll(rs =>
+      rs.map(r => [r.classList[1], r.querySelector(".code").firstChild?.textContent ?? ""]));
+    // Byte offsets after multi-byte text ("Grüße aus Köln") still slice exact lines.
+    assert.deepEqual(rows.filter(([k]) => k !== "eq"), [
+      ["del", "The quick brown fox"], ["ins", "The quick red fox"],
+      ["del", "Line four"], ["ins", "Line six 🦊"],
+    ]);
+    assert.match(await page.locator("#result .verdict").textContent(), /\+2 \/ −2 lines/);
+
+    await page.locator("#view").selectOption("word");
+    await submit(page);
+    await page.locator("#result .diff-inline").waitFor();
+    assert.deepEqual(await page.locator("#result .diff-inline del").allTextContents(), ["brown", "four", "five"]);
+    assert.deepEqual(await page.locator("#result .diff-inline ins").allTextContents(), ["red", "five", "six 🦊"]);
+
+    await page.locator("#view").selectOption("unified");
+    await submit(page);
+    await page.locator("#result .diff-patch").waitFor();
+    const patch = await page.locator("#result .diff-patch").textContent();
+    assert.match(patch, /^--- original\n\+\+\+ changed\n@@ -1,5 \+1,5 @@\n/);
+    assert.equal(await page.locator("#result a.download").getAttribute("download"), "changes.patch");
+
+    await page.locator("#old-text").fill("same\r\n");
+    await page.locator("#new-text").fill("same\n");
+    await page.locator("#view").selectOption("line");
+    await page.locator("#ignore-cr").check();
+    await submit(page);
+    await page.locator("#result .verdict.match").waitFor();
+    assertOnlyModule(s, "diff");
+    await s.close();
+  });
+
+  test("text-markdown: sandboxed preview with no raw HTML or unsafe links; warnings", async () => {
+    const s = await open("text-markdown/");
+    const { page } = s;
+    await page.waitForLoadState("networkidle");
+    assert.deepEqual(s.moduleRequests(), []);
+    await submit(page);
+    const frame = page.locator("#result iframe.markdown-preview");
+    await frame.waitFor();
+    assert.equal(await frame.getAttribute("sandbox"), "");
+    const doc = page.frameLocator("#result iframe.markdown-preview");
+    assert.equal(await doc.locator("h1").textContent(), "Release notes");
+    assert.equal(await doc.locator("script").count(), 0);
+    assert.equal(await doc.locator("a", { hasText: "A suspicious link" }).getAttribute("href"), "#");
+    assert.equal(await doc.locator("input[type=checkbox][checked]").count(), 2);
+    assert.match(await doc.locator("body").textContent(), /<script>alert/); // shown as text
+    // The preview stylesheet loaded under the inherited CSP.
+    assert.equal(await doc.locator("table th").first().evaluate(el => getComputedStyle(el).borderTopStyle), "solid");
+    const warnings = await page.locator("#result .md-warnings li").allTextContents();
+    assert.deepEqual(warnings, ["Line 3: no definition for [missing]", "1 unsafe link(s) blocked", "1 raw HTML piece(s) shown as text"]);
+    assert.deepEqual(await page.locator("#result .md-outline li").allTextContents(), ["Release notes", "Checklist"]);
+    assertOnlyModule(s, "markdown");
+    await s.close();
+  });
+
+  test("text-regex: highlights from UTF-8 offsets, captures, replace, pattern error", async () => {
+    const s = await open("text-regex/");
+    const { page } = s;
+    await page.waitForLoadState("networkidle");
+    assert.deepEqual(s.moduleRequests(), []);
+    await submit(page); // sample text and pattern are preloaded
+    await page.locator("#result .regex-hl").waitFor();
+    assert.deepEqual(await page.locator("#result .regex-hl mark").allTextContents(), ["2026-12-29", "2027-01-02"]);
+    // Text around marks is intact (multi-byte characters before the first match).
+    assert.equal(await page.locator("#result .regex-hl").textContent(), await page.locator("#text-input").inputValue());
+    assert.match(await page.locator("#result .match-table").textContent(), /year=2026/);
+
+    await page.locator("#mode").selectOption("replace");
+    await submit(page);
+    await page.locator("#result .regex-output").waitFor();
+    assert.equal(await page.locator("#result .regex-output").textContent(), "Grüße aus Köln, 29.12.2026.\nRelease 02.01.2027 ✓\nNo date here 👩‍💻\n");
+
+    await page.locator("#mode").selectOption("find");
+    await page.locator("#pattern").fill("(unclosed");
+    await submit(page);
+    await page.locator("#result .error").waitFor();
+    assert.match(await errorText(page), /unclosed group/);
+    assertOnlyModule(s, "regex");
+    await s.close();
+  });
+
+  test("encoding-convert: Windows-1252 sample to UTF-16LE with BOM; strict error", async () => {
+    const s = await open("encoding-convert/");
+    const { page } = s;
+    await page.waitForLoadState("networkidle");
+    assert.deepEqual(s.moduleRequests(), []);
+    await page.locator("#sample").click();
+    await page.locator("#file-name", { hasText: "legacy-windows-1252.txt" }).waitFor();
+    await page.locator("#to").selectOption("UTF-16LE");
+    await page.locator("#write-bom").check();
+    await submit(page);
+    await page.locator("#result .encoding-preview").waitFor();
+    assert.equal(await page.locator("#result .encoding-preview").textContent(), "Grüße, Café – 10 €\n");
+    const link = page.locator("#result a.download");
+    assert.equal(await link.getAttribute("download"), "legacy-windows-1252.utf-16le.txt");
+    const saved = Promise.race([
+      page.waitForEvent("download").then(d => d.path()),
+      page.waitForEvent("popup").then(p => fileURLToPath(p.url())),
+    ]);
+    await link.evaluate(a => a.click());
+    const bytes = await readFile(await saved);
+    assert.deepEqual([...bytes.subarray(0, 6)], [0xff, 0xfe, 0x47, 0x00, 0x72, 0x00]);
+    assert.equal(new TextDecoder("utf-16le").decode(bytes.subarray(2)), "Grüße, Café – 10 €\n");
+
+    // The same bytes are not valid UTF-8: strict decoding stops at byte 2 (0xFC).
+    await page.locator("#from").selectOption("UTF-8");
+    await submit(page);
+    await page.locator("#result .error").waitFor();
+    assert.match(await errorText(page), /Invalid UTF-8 byte sequence \(at byte 2\)/);
+    assertOnlyModule(s, "encoding");
+    await s.close();
+  });
+
+  test("hash-checksum: digests, verify match/mismatch, structured error position", async () => {
+    const ABC_SHA256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    const ABC_BLAKE3 = "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85";
+    const s = await open("hash-checksum/");
+    const { page } = s;
+    await page.waitForLoadState("networkidle");
+    assert.deepEqual(s.moduleRequests(), []);
+    await page.locator("#sample").click();
+    await page.locator("#file-name", { hasText: "abc.txt" }).waitFor();
+    await submit(page);
+    await page.locator("#result .digest-row").first().waitFor();
+    const rows = await page.locator("#result .digest-row").evaluateAll(rs => rs.map(r => [r.dataset.algorithm, r.querySelector("pre").textContent]));
+    assert.deepEqual(rows, [["sha256", ABC_SHA256], ["blake3", ABC_BLAKE3]]);
+
+    // A pasted "<HEX>  name" line verifies (first word, either case).
+    await page.locator("#expected").fill(ABC_SHA256.toUpperCase() + "  abc.txt");
+    await submit(page);
+    await page.locator("#result .verdict.match").waitFor();
+
+    await page.locator("#expected").fill(ABC_BLAKE3);
+    await submit(page);
+    await page.locator("#result .verdict.mismatch").waitFor(); // blake3 digest vs SHA-256 type
+
+    // Malformed hex: the guest's structured error and byte position reach the page.
+    await page.locator("#expected").fill("0x" + ABC_SHA256.slice(2));
+    await submit(page);
+    await page.locator("#result .error").waitFor();
+    assert.match(await errorText(page), /hexadecimal.*\(at byte 1\)$/);
+    assertOnlyModule(s, "hash");
     await s.close();
   });
 
