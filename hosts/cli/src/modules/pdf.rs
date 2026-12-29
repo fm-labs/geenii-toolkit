@@ -3,11 +3,31 @@ use crate::host::fail;
 use std::collections::HashSet;
 use toolkit_common::{PDF_MAX_INPUT, PDF_MAX_MERGE_FILES, PDF_MAX_MERGE_INPUT};
 
-pub const VERSION: &str = "0.2.0";
+pub const VERSION: &str = "0.3.0";
 mod bind {
     wasmtime::component::bindgen!({ path: "../../crates/pdf/wit", world: "pdf" });
 }
 use bind::exports::api;
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum Cipher {
+    /// AES-256 (PDF 2.0 / 1.7 extension level 8). Recommended.
+    Aes256,
+    /// AES-128 (PDF 1.6), for older readers; passwords limited to 32 Latin-1 characters.
+    Aes128,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum Permission {
+    Print,
+    PrintHighQuality,
+    Modify,
+    Copy,
+    Annotate,
+    FillForms,
+    Accessibility,
+    Assemble,
+}
 
 #[derive(Subcommand)]
 pub enum Cmd {
@@ -46,6 +66,31 @@ pub enum Cmd {
         /// Output file (never overwritten; "-" writes stdout).
         #[arg(short, long)]
         output: PathBuf,
+    },
+    /// Password-protect a PDF (AES-256 by default).
+    ///
+    /// Passwords given as options are visible to other local users (process list, shell
+    /// history); prefer the environment variables. At least one password is required; without
+    /// an owner password the user password is also the owner password, and without a user
+    /// password the file opens without one but keeps the restrictions of --deny.
+    Encrypt {
+        /// Input PDF ("-" reads stdin).
+        input: PathBuf,
+        /// Output file (never overwritten; "-" writes stdout).
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Password needed to open the document.
+        #[arg(long, env = "TOOLKIT_PDF_USER_PASSWORD", hide_env_values = true)]
+        user_password: Option<String>,
+        /// Password that grants every permission.
+        #[arg(long, env = "TOOLKIT_PDF_OWNER_PASSWORD", hide_env_values = true)]
+        owner_password: Option<String>,
+        #[arg(long, value_enum, default_value_t = Cipher::Aes256)]
+        cipher: Cipher,
+        /// Permissions to withhold from user-password readers (comma-separated); readers
+        /// enforce these, the owner password lifts them.
+        #[arg(long, value_enum, value_delimiter = ',')]
+        deny: Vec<Permission>,
     },
 }
 
@@ -161,6 +206,61 @@ pub fn run(root: &Path, cmd: Cmd) -> Result<Exit> {
                 .map_err(trap)?
                 .map_err(|e| crate::guest_err!(api, e))?;
             write_output(&output, &merged)?;
+        }
+        Cmd::Encrypt {
+            input,
+            output,
+            user_password,
+            owner_password,
+            cipher,
+            deny,
+        } => {
+            let user_password = user_password.unwrap_or_default();
+            let owner_password = owner_password.unwrap_or_default();
+            if user_password.is_empty() && owner_password.is_empty() {
+                return Err(fail(
+                    Exit::Rejected,
+                    "Set --user-password, --owner-password or both (or TOOLKIT_PDF_USER_PASSWORD / TOOLKIT_PDF_OWNER_PASSWORD)",
+                ));
+            }
+            if output != Path::new("-") && output.exists() {
+                return Err(fail(
+                    Exit::Io,
+                    format!("{} already exists (will not overwrite)", output.display()),
+                ));
+            }
+            let allow = |p| !deny.contains(&p);
+            let options = api::EncryptOptions {
+                user_password,
+                owner_password,
+                cipher: match cipher {
+                    Cipher::Aes256 => api::Cipher::Aes256,
+                    Cipher::Aes128 => api::Cipher::Aes128,
+                },
+                permissions: api::Permissions {
+                    print: allow(Permission::Print),
+                    print_high_quality: allow(Permission::PrintHighQuality),
+                    modify: allow(Permission::Modify),
+                    copy: allow(Permission::Copy),
+                    annotate: allow(Permission::Annotate),
+                    fill_forms: allow(Permission::FillForms),
+                    accessibility: allow(Permission::Accessibility),
+                    assemble: allow(Permission::Assemble),
+                },
+            };
+            let mut entropy = [0u8; 32];
+            getrandom::fill(&mut entropy).map_err(|e| {
+                fail(
+                    Exit::Runtime,
+                    format!("No operating-system randomness: {e}"),
+                )
+            })?;
+            let bytes = read_input(&input, PDF_MAX_INPUT)?;
+            let encrypted = api
+                .call_encrypt(&mut s, &bytes, &options, &entropy)
+                .map_err(trap)?
+                .map_err(|e| crate::guest_err!(api, e))?;
+            write_output(&output, &encrypted)?;
         }
     }
     Ok(Exit::Ok)

@@ -1,4 +1,4 @@
-package toolkit:pdf@0.2.0;
+package toolkit:pdf@0.3.0;
 
 world pdf {
     export api: interface {
@@ -34,6 +34,38 @@ world pdf {
             pages: string,
         }
 
+        /// Encryption algorithm of `encrypt` (0.3.0).
+        enum cipher {
+            /// AES-256, security handler revision 6 (PDF 2.0; written as PDF 1.7 with Adobe
+            /// extension level 8). Recommended.
+            aes256,
+            /// AES-128, revision 4 (PDF 1.6), for older readers. Passwords: printable Latin-1.
+            aes128,
+        }
+
+        /// What a reader may do after opening with the user password (the owner password
+        /// always allows everything). Readers enforce these; they are not cryptographic.
+        record permissions {
+            print: bool,
+            print-high-quality: bool,
+            modify: bool,
+            copy: bool,
+            annotate: bool,
+            fill-forms: bool,
+            accessibility: bool,
+            assemble: bool,
+        }
+
+        /// `user-password` opens the document ("" = opens without a password, with the
+        /// permissions applied); `owner-password` grants everything ("" = same as the user
+        /// password). At least one must be set.
+        record encrypt-options {
+            user-password: string,
+            owner-password: string,
+            cipher: cipher,
+            permissions: permissions,
+        }
+
         /// Input at most 16 MiB and 20,000 objects; encrypted PDFs are `encrypted` errors.
         page-count: func(input: list<u8>) -> result<u32, toolkit-error>;
         /// One part per comma-separated item of `ranges`: "3" (one page), "2-5", "8-" (to the
@@ -51,5 +83,11 @@ world pdf {
         /// that input's `pages`. Bookmarks, named destinations, form and structure-tree
         /// dictionaries are not merged; links to pages that are not included become null.
         merge: func(inputs: list<merge-input>) -> result<list<u8>, toolkit-error>;
+        /// The whole document, password-protected (0.3.0). Input limits as for `page-count`
+        /// (already encrypted input is `encrypted`); output at most 64 MiB. `entropy`: 32 to
+        /// 1024 bytes from a cryptographically secure generator (e.g. crypto.getRandomValues);
+        /// the component has no other source of randomness. Passwords: AES-256 at most 127
+        /// UTF-8 bytes, AES-128 at most 32 characters; bad passwords are `invalid-input`.
+        encrypt: func(input: list<u8>, options: encrypt-options, entropy: list<u8>) -> result<list<u8>, toolkit-error>;
     }
 }

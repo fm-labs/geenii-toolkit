@@ -1,7 +1,7 @@
 [package]
 name = "toolkit-pdf"
-# 0.2.0: adds the merge operation (new export).
-version = "0.2.0"
+# 0.2.0: adds the merge operation (new export). 0.3.0: adds encrypt.
+version = "0.3.0"
 edition.workspace = true
 publish.workspace = true
 
@@ -11,6 +11,10 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 toolkit-common.workspace = true
 lopdf.workspace = true
+# Seeds the random generator behind encryption (salts, IVs, file keys) from caller entropy.
+sha2.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wit-bindgen.workspace = true
+# Only to define the custom getrandom backend (see `entropy` in src/lib.rs) that lopdf uses.
+getrandom = "0.4"

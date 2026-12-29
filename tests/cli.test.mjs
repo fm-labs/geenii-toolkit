@@ -346,6 +346,44 @@ test("pdf: page count, split into a directory without overwriting, range errors"
   assert.equal(cli(["pdf", "page-count", "-"], "not a pdf").status, 4);
   assert.equal(cli(["pdf", "split", sample, "--pages", "1", "--every", "2"]).status, 2);
 });
+test("pdf: encrypt with OS randomness, environment passwords, permissions; never overwriting", () => {
+  const sample = join(root, "examples", "sample.pdf");
+  const dir = mkdtempSync(join(tmpdir(), "toolkit-pdf-encrypt-"));
+  try {
+    const out = join(dir, "protected.pdf");
+    const r = cli(["pdf", "encrypt", sample, "-o", out, "--user-password", "user", "--owner-password", "owner", "--deny", "copy,modify"]);
+    assert.equal(r.status, 0, r.stderr);
+    const pdf = readFileSync(out, "latin1");
+    assert.ok(pdf.startsWith("%PDF-1.7") && pdf.includes("/V 5") && !pdf.includes("(Page "));
+    const p = Number(/\/P (-?\d+)/.exec(pdf)[1]);
+    assert.ok((p & 4) && !(p & 8) && !(p & 16));
+    // The module refuses its own encrypted output; the file exists and is not overwritten.
+    assert.equal(cli(["pdf", "page-count", out]).status, 4);
+    assert.equal(cli(["pdf", "encrypt", sample, "-o", out, "--user-password", "x"]).status, 3);
+    // Two runs differ (fresh randomness each time).
+    const again = join(dir, "again.pdf");
+    assert.equal(cli(["pdf", "encrypt", sample, "-o", again, "--user-password", "user", "--owner-password", "owner", "--deny", "copy,modify"]).status, 0);
+    assert.notEqual(readFileSync(again, "latin1"), pdf);
+    // Passwords from the environment, AES-128, stdin to stdout.
+    const s = spawnSync(binary, ["--components", components, "pdf", "encrypt", "-", "-o", "-", "--cipher", "aes128"],
+      { input: readFileSync(sample), env: { ...process.env, TOOLKIT_PDF_USER_PASSWORD: "env-secret" } });
+    assert.equal(s.status, 0, String(s.stderr));
+    const text = s.stdout.toString("latin1");
+    assert.ok(text.startsWith("%PDF-1.6") && text.includes("/AESV2"));
+    // No password at all, and a bad permission name, are usage errors.
+    const none = cli(["pdf", "encrypt", sample, "-o", join(dir, "none.pdf")]);
+    assert.equal(none.status, 4);
+    assert.match(none.stderr, /password/);
+    assert.equal(cli(["pdf", "encrypt", sample, "-o", join(dir, "x.pdf"), "--user-password", "u", "--deny", "nope"]).status, 2);
+    const latin = cli(["pdf", "encrypt", sample, "-o", join(dir, "x.pdf"), "--user-password", "✓", "--cipher", "aes128"]);
+    assert.equal(latin.status, 4);
+    assert.match(latin.stderr, /Latin-1/);
+    assert.ok(!existsSync(join(dir, "x.pdf")) && !existsSync(join(dir, "none.pdf")));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("pdf: merge files and stdin with page selections, never overwriting", () => {
   const sample = join(root, "examples", "sample.pdf");
   const dir = mkdtempSync(join(tmpdir(), "toolkit-pdf-merge-"));

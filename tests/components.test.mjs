@@ -317,6 +317,29 @@ test("pdf component: page count, split by ranges and every N, structured errors"
     { code: "invalid-input", message: "File 2: Page 5 does not exist; the document has 3 pages", offset: 3 });
   assert.equal(guestError(() => p.merge([])).code, "invalid-input");
   assert.equal(guestError(() => p.merge([{ bytes: pdf, pages: "" }, { bytes: utf8("hello"), pages: "" }])).code, "unsupported-format");
+
+  // encrypt (0.3.0): AES-256/AES-128, permissions, caller entropy, structured errors.
+  const ALL = { print: true, printHighQuality: true, modify: true, copy: true, annotate: true, fillForms: true, accessibility: true, assemble: true };
+  const opts = (cipher, extra = {}) => ({ userPassword: "user", ownerPassword: "owner", cipher, permissions: ALL, ...extra });
+  const seed = n => new Uint8Array(32).fill(n);
+  const aes256 = p.encrypt(pdf, opts("aes256", { permissions: { ...ALL, copy: false } }), seed(1));
+  const text256 = latin1(aes256);
+  assert.ok(text256.startsWith("%PDF-1.7") && text256.includes("/V 5") && text256.includes("/R 6") && !text256.includes("(Page "));
+  assert.equal(Number(/\/P (-?\d+)/.exec(text256)[1]) & 16, 0);
+  // The output is a function of the entropy (the component has no other randomness).
+  assert.deepEqual(p.encrypt(pdf, opts("aes256", { permissions: { ...ALL, copy: false } }), seed(1)), aes256);
+  assert.notDeepEqual(p.encrypt(pdf, opts("aes256"), seed(2)), p.encrypt(pdf, opts("aes256"), seed(3)));
+  const text128 = latin1(p.encrypt(pdf, opts("aes128"), seed(1)));
+  assert.ok(text128.startsWith("%PDF-1.6") && text128.includes("/AESV2"));
+  // Encrypted input (with or without a user password) is refused by every operation.
+  assert.equal(guestError(() => p.pageCount(aes256)).code, "encrypted");
+  assert.equal(guestError(() => p.encrypt(aes256, opts("aes256"), seed(1))).code, "encrypted");
+  const open = p.encrypt(pdf, opts("aes256", { userPassword: "" }), seed(1));
+  assert.equal(guestError(() => p.split(open, "")).code, "encrypted");
+  assert.equal(guestError(() => p.encrypt(pdf, opts("aes256"), new Uint8Array(31))).code, "invalid-input");
+  assert.equal(guestError(() => p.encrypt(pdf, opts("aes256", { userPassword: "", ownerPassword: "" }), seed(1))).code, "invalid-input");
+  assert.equal(guestError(() => p.encrypt(pdf, opts("aes256", { userPassword: "x".repeat(128) }), seed(1))).code, "invalid-input");
+  assert.match(guestError(() => p.encrypt(pdf, opts("aes128", { userPassword: "✓" }), seed(1))).message, /Latin-1/);
 });
 test("manifest lists every module's actual generated entries", async () => {
   const m = JSON.parse(await readFile(new URL("manifest.json", base), "utf8"));

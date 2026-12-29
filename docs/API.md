@@ -218,9 +218,9 @@ SVG 1.1: `viewBox` in modules (quiet zone included), `width`/`height` = modules 
 
 CLI: `toolkit qr info|svg|png|terminal [FILE | --text TEXT]` with `-e/--ec low|medium|quartile|high` (default medium) and `--min-version N`. A file or stdin (`-`) loses one trailing line break; `--text` is used as given. `info` prints the matrix fields (without `modules`) as JSON. `svg`/`png` take `--scale N` (8), `--quiet-zone N` (4), `--dark COLOR` (`#000000`), `--light COLOR` (`#ffffff`; colors are `#rgb`, `#rrggbb`, `#rrggbbaa` or `transparent`) and `-o OUT` (default stdout, never overwrites). `terminal` prints the code with half-block characters and a 2-module margin, light modules as blocks (dark terminals); `--invert` draws dark modules as blocks.
 
-## pdf@0.2.0
+## pdf@0.3.0
 
-Page count, splitting and merging (0.2.0 added `merge`), built on `lopdf` 0.48 (no default features: no threads, no system clock). Input at most 16 MiB; a document with more than 20,000 objects is `limit-exceeded`, and so is a compressed object or cross-reference stream that expands beyond 64 MiB while loading. Input without `%PDF-` in its first 1024 bytes is `unsupported-format`; a file that cannot be parsed, or has no pages, is `malformed-data`. Encrypted PDFs (even ones that open without a password) are `encrypted`: there is no password support. Nothing is rendered and no PDF scripts run.
+Page count, splitting, merging and password protection (0.2.0 added `merge`, 0.3.0 `encrypt`), built on `lopdf` 0.48 (no default features: no threads, no system clock). Input at most 16 MiB; a document with more than 20,000 objects is `limit-exceeded`, and so is a compressed object or cross-reference stream that expands beyond 64 MiB while loading. Input without `%PDF-` in its first 1024 bytes is `unsupported-format`; a file that cannot be parsed, or has no pages, is `malformed-data`. Encrypted PDFs (even ones that open without a password) are `encrypted` for every operation: there is no decryption yet. Nothing is rendered and no PDF scripts run.
 
 `page-count(input: list<u8>) -> result<u32, toolkit-error>`
 
@@ -241,6 +241,17 @@ The merged document has one flat page tree; each page gets its inherited attribu
 
 CLI: `toolkit pdf merge FILE... [--pages N=RANGES]... -o OUT` (`N` = 1-based input position; each input at most once; `-` reads stdin, at most once; `-o -` writes stdout). An existing `OUT` is exit 3 before anything is read; a bad `--pages` option is exit 4.
 
+`encrypt(input: list<u8>, options: encrypt-options, entropy: list<u8>) -> result<list<u8>, toolkit-error>` (0.3.0)
+`encrypt-options` is `{userPassword, ownerPassword, cipher, permissions}`. Returns the whole document (bookmarks, forms and everything else kept) encrypted with the standard security handler. `cipher` `aes256` (default in the apps; revision 6, written as PDF 1.7 with Adobe extension level 8 when the input is older than 2.0) or `aes128` (revision 4; version raised to at least 1.6). RC4 is not offered. Strings and streams, including XMP metadata, are encrypted; the file gets a new random `/ID`; object streams are not used in the output.
+
+`userPassword` opens the document; empty lets anyone open it while the permissions still apply. `ownerPassword` grants every permission; empty means the same as the user password. Both empty is `invalid-input`. AES-256 passwords are UTF-8 (SASLprep-normalized) and at most 127 bytes; AES-128 passwords at most 32 characters, printable Latin-1 only (U+0020–U+007E, U+00A1–U+00FF); anything else is `invalid-input` instead of being silently truncated. Note: macOS Preview/PDFKit only accepts ASCII passwords (pdf.js and Acrobat follow the spec).
+
+`permissions` is `{print, printHighQuality, modify, copy, annotate, fillForms, accessibility, assemble}` (booleans, `true` = allowed for user-password readers). They are written to `/P` and are enforced by readers, not by cryptography.
+
+`entropy`: 32 to 1024 bytes from a cryptographically secure generator (`crypto.getRandomValues` in the browser, the OS generator in the CLI); otherwise `invalid-input`. The component has no host imports, so this is its only randomness: it seeds a SHA-256 counter-mode generator that supplies the file key, salts, AES IVs and `/ID` (getrandom's `custom` backend in the wasm build). The same input, options and entropy give the same bytes. Already encrypted input is `encrypted`; output above 64 MiB is `limit-exceeded`. Encrypting a signed PDF invalidates the signature.
+
+CLI: `toolkit pdf encrypt FILE -o OUT [--user-password PW] [--owner-password PW] [--cipher aes256|aes128] [--deny PERM,...]` (`PERM`: `print`, `print-high-quality`, `modify`, `copy`, `annotate`, `fill-forms`, `accessibility`, `assemble`). Passwords may instead come from `TOOLKIT_PDF_USER_PASSWORD` / `TOOLKIT_PDF_OWNER_PASSWORD` (preferable: options are visible in the process list). No password is exit 4; an existing `OUT` is exit 3 before anything is read; `-` reads stdin, `-o -` writes stdout.
+
 ## CLI exit codes
 
 | Code | Meaning |
@@ -257,4 +268,4 @@ Results go to stdout; diagnostics and warnings (e.g. replacement counts) go to s
 
 ## Versioning
 
-text, inspect and image are at 0.2.0 (0.2.0 changed their error type: a breaking change, so they got a new version and deployment folder); markdown is at 0.2.0 (added `toc`); pdf is at 0.2.0 (added `merge`); the other modules (including base64, csv and qr) are at 0.1.0. Each module's version must agree in four places: `catalog.js`, the WIT `package` line, the crate's Cargo version and `VERSION` in `hosts/cli/src/modules/<module>.rs`. `pnpm run build` refuses to build when they differ (`scripts/versions.mjs`), and `tests/host.test.mjs` checks the same. An exported interface change requires coordinated WIT, host and guest updates, a new semver version and release path. Do not mutate a published immutable release.
+text, inspect and image are at 0.2.0 (0.2.0 changed their error type: a breaking change, so they got a new version and deployment folder); markdown is at 0.2.0 (added `toc`); pdf is at 0.3.0 (0.2.0 added `merge`, 0.3.0 `encrypt`); the other modules (including base64, csv and qr) are at 0.1.0. Each module's version must agree in four places: `catalog.js`, the WIT `package` line, the crate's Cargo version and `VERSION` in `hosts/cli/src/modules/<module>.rs`. `pnpm run build` refuses to build when they differ (`scripts/versions.mjs`), and `tests/host.test.mjs` checks the same. An exported interface change requires coordinated WIT, host and guest updates, a new semver version and release path. Do not mutate a published immutable release.

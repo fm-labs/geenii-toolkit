@@ -37,6 +37,7 @@ const DECODE_OPTIONS = record("options", [oneOf("policy", ["strict", "replace"])
 const CSV_READ = record("options", [int("delimiter", 1, 127), int("quote", 1, 127), bool("hasHeader"), bool("flexible")]);
 const QR_OPTIONS = record("options", [oneOf("ecLevel", ["low", "medium", "quartile", "high"]), int("minVersion", 1, 40)]);
 const QR_STYLE = record("style", [int("scale", 1, 64), int("quietZone", 0, 16), int("dark", 0, 4294967295), int("light", 0, 4294967295)]);
+const PDF_PERMISSIONS = record("permissions", ["print", "printHighQuality", "modify", "copy", "annotate", "fillForms", "accessibility", "assemble"].map(bool));
 const ENCODE_OPTIONS = record("options", [oneOf("policy", ["strict", "question-mark", "html-reference"]), bool("writeBom")]);
 
 function deepFreeze(value) {
@@ -144,12 +145,15 @@ export const MODULES = deepFreeze({
   },
   pdf: {
     // 64 MiB: all files of one merge together; each PDF is still at most 16 MiB (PDF_MAX_INPUT).
-    version: "0.2.0", status: "stable", maxBytes: 64 * MiB,
+    version: "0.3.0", status: "stable", maxBytes: 64 * MiB,
     operations: {
       pageCount: [bytes("input")],
       split: [bytes("input"), text("ranges")],
       splitEvery: [bytes("input"), int("pagesPerPart", 1, 4294967295)],
       merge: [list("inputs", record("input", [bytes("bytes"), text("pages")]), 100)],
+      // 0.3.0. entropy: 32 to 1024 bytes from crypto.getRandomValues (checked by the module).
+      encrypt: [bytes("input"), record("options", [text("userPassword"), text("ownerPassword"),
+        oneOf("cipher", ["aes256", "aes128"]), PDF_PERMISSIONS]), bytes("entropy")],
     },
   },
   regex: {

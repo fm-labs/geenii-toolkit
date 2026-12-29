@@ -14,3 +14,5 @@ clap.workspace = true
 serde_json.workspace = true
 wasmtime.workspace = true
 toolkit-common.workspace = true
+# Operating-system randomness for `pdf encrypt` (the component takes entropy as an argument).
+getrandom = "0.4"

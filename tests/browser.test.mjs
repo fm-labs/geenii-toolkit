@@ -81,7 +81,7 @@ for (const browserName of BROWSERS) describe(browserName, () => {
   test("launcher links every microapp and loads no module", async () => {
     const s = await open("./");
     const links = await s.page.locator(".launcher a").evaluateAll(as => as.map(a => a.getAttribute("href")));
-    assert.deepEqual(links, ["text-analyze/", "text-normalize/", "image-convert/", "image-resize/", "text-diff/", "text-markdown/", "markdown-toc/", "text-regex/", "encoding-convert/", "hash-checksum/", "file-base64/", "pdf-split/", "pdf-merge/", "csv-convert/", "qr-code/"]);
+    assert.deepEqual(links, ["text-analyze/", "text-normalize/", "image-convert/", "image-resize/", "text-diff/", "text-markdown/", "markdown-toc/", "text-regex/", "encoding-convert/", "hash-checksum/", "file-base64/", "pdf-split/", "pdf-merge/", "pdf-encrypt/", "csv-convert/", "qr-code/"]);
     await s.page.waitForLoadState("networkidle");
     assert.deepEqual(s.moduleRequests(), []);
     await s.close();
@@ -458,6 +458,50 @@ for (const browserName of BROWSERS) describe(browserName, () => {
     await submit(page);
     await page.locator("#result .error").waitFor();
     assert.equal(await errorText(page), "File 1: Page 4 does not exist; the document has 3 pages (at byte 3)");
+    assertOnlyModule(s, "pdf");
+    await s.close();
+  });
+
+  test("pdf-encrypt: sample protected with AES-256 and AES-128, permissions, password errors", async () => {
+    const s = await open("pdf-encrypt/");
+    const { page } = s;
+    await page.waitForLoadState("networkidle");
+    assert.deepEqual(s.moduleRequests(), []);
+    await page.locator("#sample").click();
+    await page.locator("#file-name", { hasText: "sample.pdf" }).waitFor();
+    // Mismatched passwords are caught before the module is called.
+    await page.locator("#user-password").fill("open sesame");
+    await page.locator("#user-password-repeat").fill("open sesam");
+    await submit(page);
+    await page.locator("#result .error").waitFor();
+    assert.equal(await errorText(page), "The two passwords to open do not match.");
+    await page.locator("#user-password-repeat").fill("open sesame");
+    await page.getByLabel("Copy text and images").uncheck();
+    const encrypted = async () => {
+      await submit(page);
+      const link = page.locator("#result a.download");
+      await link.waitFor();
+      const [download] = await Promise.all([page.waitForEvent("download"), link.click()]);
+      assert.equal(download.suggestedFilename(), "sample-protected.pdf");
+      return readFile(await download.path(), "latin1");
+    };
+    const aes256 = await encrypted();
+    assert.ok(aes256.startsWith("%PDF-1.7") && /\/Encrypt \d+ 0 R/.test(aes256), "encrypted");
+    assert.ok(aes256.includes("/V 5") && aes256.includes("/R 6") && !aes256.includes("Confidential"));
+    const p = Number(/\/P (-?\d+)/.exec(aes256)[1]);
+    assert.ok((p & 4) && !(p & 16), "print allowed, copy denied: " + p);
+    assert.match(await page.locator("#result").innerText(), /1 permission withheld/);
+    // A second run uses fresh randomness: same settings, different bytes.
+    assert.notEqual(await encrypted(), aes256);
+    await page.locator("#cipher").selectOption("aes128");
+    const aes128 = await encrypted();
+    assert.ok(aes128.startsWith("%PDF-1.6") && aes128.includes("/V 4") && aes128.includes("/AESV2"));
+    // The module rejects AES-128 passwords outside Latin-1.
+    await page.locator("#user-password").fill("pass ✓");
+    await page.locator("#user-password-repeat").fill("pass ✓");
+    await submit(page);
+    await page.locator("#result .error").waitFor();
+    assert.match(await errorText(page), /Latin-1/);
     assertOnlyModule(s, "pdf");
     await s.close();
   });

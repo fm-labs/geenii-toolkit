@@ -84,11 +84,11 @@ try {
       ...(commit ? ["--remap-path-prefix=" + join(sysroot, "lib/rustlib/src/rust") + "=/rustc/" + commit] : []),
     ].join("\x1f"),
   };
-  // getrandom (a lopdf dependency, used only to write encrypted PDFs, which pdf never does)
-  // refuses to compile for wasm32-unknown-unknown without a backend. "unsupported" makes it
-  // return an error instead of importing JS randomness. Only pdf gets the flag, so the other
-  // components stay byte-identical.
-  const EXTRA_CFG = { pdf: ["--cfg", 'getrandom_backend="unsupported"'] };
+  // getrandom (a lopdf dependency) refuses to compile for wasm32-unknown-unknown without a
+  // backend. pdf defines a "custom" one fed by the entropy its `encrypt` caller passes
+  // (crates/pdf/src/encrypt.rs) instead of importing JS randomness. Only pdf gets the flag,
+  // so the other components stay byte-identical.
+  const EXTRA_CFG = { pdf: ["--cfg", 'getrandom_backend="custom"'] };
   const moduleEnv = name => !EXTRA_CFG[name] ? wasmEnv
     : { CARGO_ENCODED_RUSTFLAGS: [wasmEnv.CARGO_ENCODED_RUSTFLAGS, ...EXTRA_CFG[name]].join("\x1f") };
   const jco = process.platform === "win32" ? "jco.cmd" : "jco";

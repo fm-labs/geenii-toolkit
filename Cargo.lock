@@ -1819,6 +1819,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "getrandom 0.4.4",
  "serde_json",
  "toolkit-common",
  "wasmtime",
@@ -1896,9 +1897,11 @@ dependencies = [
 
 [[package]]
 name = "toolkit-pdf"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
+ "getrandom 0.4.4",
  "lopdf",
+ "sha2 0.10.9",
  "toolkit-common",
  "wit-bindgen",
 ]

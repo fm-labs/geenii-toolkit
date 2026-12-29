@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Protect PDF · Toolkit</title>
+  <link rel="stylesheet" href="../shared/style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="../"><span class="mark" aria-hidden="true">T<span>.</span></span><span><strong>toolkit</strong><small>geenii · WASM</small></span></a>
+    <nav class="topbar-nav" aria-label="Toolkit"><a class="back" href="../">← All tools</a><span class="connection"><span class="local-dot"></span> On-device</span></nav>
+  </header>
+  <main class="content">
+    <section class="panel" aria-labelledby="title">
+      <div class="panel-head"><div><p class="eyebrow">PDF · ENCRYPT</p><h1 id="title">Password-protect a PDF.</h1><p>Encrypt a PDF with AES so it needs a password to open, and choose what readers may do with it. The file and the passwords never leave this device.</p></div><span class="module-state" id="module-state">Not loaded</span></div>
+      <div class="work-grid">
+        <div class="card">
+          <div class="card-head"><h2>Input</h2><button id="sample" type="button" class="link-button">Use sample</button></div>
+          <form id="tool-form">
+            <label class="file-drop" for="file-input"><span class="file-icon" aria-hidden="true">PDF</span><strong>Choose or drop a PDF</strong><span>Unencrypted PDF · up to 16 MiB</span><input id="file-input" type="file" accept="application/pdf,.pdf"></label>
+            <p class="file-name" id="file-name">No file selected</p>
+            <div class="form-row">
+              <div><label for="user-password">Password to open</label><input id="user-password" type="password" autocomplete="new-password" spellcheck="false"></div>
+              <div><label for="user-password-repeat">Repeat password</label><input id="user-password-repeat" type="password" autocomplete="new-password" spellcheck="false"></div>
+            </div>
+            <div class="form-row">
+              <div><label for="owner-password">Owner password <small>(optional)</small></label><input id="owner-password" type="password" autocomplete="new-password" spellcheck="false" placeholder="same as above"></div>
+              <div><label for="cipher">Encryption</label><select id="cipher"><option value="aes256">AES-256 (recommended)</option><option value="aes128">AES-128 (older readers)</option></select></div>
+            </div>
+            <fieldset class="checks pdf-permissions">
+              <legend>Readers may</legend>
+              <label><input type="checkbox" name="allow" value="print" checked> Print</label>
+              <label><input type="checkbox" name="allow" value="printHighQuality" checked> Print in high quality</label>
+              <label><input type="checkbox" name="allow" value="copy" checked> Copy text and images</label>
+              <label><input type="checkbox" name="allow" value="modify" checked> Edit</label>
+              <label><input type="checkbox" name="allow" value="annotate" checked> Comment</label>
+              <label><input type="checkbox" name="allow" value="fillForms" checked> Fill in forms</label>
+              <label><input type="checkbox" name="allow" value="assemble" checked> Insert, rotate or delete pages</label>
+              <label><input type="checkbox" name="allow" value="accessibility" checked> Screen readers</label>
+            </fieldset>
+            <div class="actions"><button type="submit" class="primary">Encrypt <span aria-hidden="true">→</span></button><button type="button" class="cancel" id="cancel" hidden>Cancel</button></div>
+            <p class="hint">Leave the first password empty to let anyone open the file while the owner password protects the permissions. Permissions are honoured by PDF readers but are not a hard barrier; the password to open is. A forgotten password cannot be recovered. Digital signatures do not survive encryption.</p>
+          </form>
+        </div>
+        <div class="card result-card">
+          <div class="card-head"><h2>Result</h2><button class="link-button" id="copy" type="button" hidden>Copy</button></div>
+          <div id="result" class="results" aria-live="polite"><div class="empty"><span class="empty-icon">PDF</span><strong>The protected file appears here</strong><p>Choose a PDF and set a password.</p></div></div>
+        </div>
+      </div>
+    </section>
+    <footer>geenii-toolkit <span>pdf@0.3.0</span> <span>•</span> Rust + WebAssembly <span>•</span> No uploads</footer>
+  </main>
+</body>
+</html>
