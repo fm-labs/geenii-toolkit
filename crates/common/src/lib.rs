@@ -76,14 +76,30 @@ pub struct ToolkitError {
 
 impl ToolkitError {
     pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
-        Self { code, message: message.into(), offset: None }
+        Self {
+            code,
+            message: message.into(),
+            offset: None,
+        }
     }
-    pub fn invalid(message: impl Into<String>) -> Self { Self::new(ErrorCode::InvalidInput, message) }
-    pub fn limit(message: impl Into<String>) -> Self { Self::new(ErrorCode::LimitExceeded, message) }
-    pub fn malformed(message: impl Into<String>) -> Self { Self::new(ErrorCode::MalformedData, message) }
-    pub fn unsupported(message: impl Into<String>) -> Self { Self::new(ErrorCode::UnsupportedOperation, message) }
-    pub fn unsupported_format(message: impl Into<String>) -> Self { Self::new(ErrorCode::UnsupportedFormat, message) }
-    pub fn internal(message: impl Into<String>) -> Self { Self::new(ErrorCode::InternalError, message) }
+    pub fn invalid(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::InvalidInput, message)
+    }
+    pub fn limit(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::LimitExceeded, message)
+    }
+    pub fn malformed(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::MalformedData, message)
+    }
+    pub fn unsupported(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::UnsupportedOperation, message)
+    }
+    pub fn unsupported_format(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::UnsupportedFormat, message)
+    }
+    pub fn internal(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::InternalError, message)
+    }
     pub fn at(mut self, offset: usize) -> Self {
         self.offset = u32::try_from(offset).ok();
         self
@@ -104,7 +120,9 @@ impl std::error::Error for ToolkitError {}
 /// Input size check with a structured `limit-exceeded` error.
 pub fn check_input(len: usize, max: usize) -> Result<(), ToolkitError> {
     if len > max {
-        Err(ToolkitError::limit(format!("Input is {len} bytes; maximum is {max} bytes")))
+        Err(ToolkitError::limit(format!(
+            "Input is {len} bytes; maximum is {max} bytes"
+        )))
     } else {
         Ok(())
     }
@@ -151,7 +169,8 @@ pub fn check_dimensions(width: u32, height: u32) -> Result<(), ToolkitError> {
     if width == 0 || height == 0 {
         return Err(ToolkitError::invalid("Image dimensions must be positive"));
     }
-    if width > IMAGE_MAX_EDGE || height > IMAGE_MAX_EDGE
+    if width > IMAGE_MAX_EDGE
+        || height > IMAGE_MAX_EDGE
         || u64::from(width) * u64::from(height) > IMAGE_MAX_PIXELS
     {
         return Err(ToolkitError::limit(format!(
@@ -167,20 +186,35 @@ mod tests {
     #[test]
     fn dimension_policy() {
         assert!(check_dimensions(4000, 4000).is_ok());
-        assert_eq!(check_dimensions(4001, 4000).unwrap_err().code, ErrorCode::LimitExceeded);
-        assert_eq!(check_dimensions(0, 100).unwrap_err().code, ErrorCode::InvalidInput);
-        assert_eq!(check_dimensions(u32::MAX, u32::MAX).unwrap_err().code, ErrorCode::LimitExceeded);
+        assert_eq!(
+            check_dimensions(4001, 4000).unwrap_err().code,
+            ErrorCode::LimitExceeded
+        );
+        assert_eq!(
+            check_dimensions(0, 100).unwrap_err().code,
+            ErrorCode::InvalidInput
+        );
+        assert_eq!(
+            check_dimensions(u32::MAX, u32::MAX).unwrap_err().code,
+            ErrorCode::LimitExceeded
+        );
     }
     #[test]
     fn structured_errors() {
         let e = check_input(5, 4).unwrap_err();
         assert_eq!(e.code, ErrorCode::LimitExceeded);
-        assert_eq!(ToolkitError::invalid("bad").at(3).to_string(), "invalid-input: bad (at 3)");
+        assert_eq!(
+            ToolkitError::invalid("bad").at(3).to_string(),
+            "invalid-input: bad (at 3)"
+        );
         assert_eq!(to_hex(&[0, 0xab, 0xff]), "00abff");
     }
     #[test]
     fn byte_policy() {
         assert!(check_input(3, 3).is_ok());
-        assert_eq!(check_input(4, 3).unwrap_err().message, "Input is 4 bytes; maximum is 3 bytes");
+        assert_eq!(
+            check_input(4, 3).unwrap_err().message,
+            "Input is 4 bytes; maximum is 3 bytes"
+        );
     }
 }

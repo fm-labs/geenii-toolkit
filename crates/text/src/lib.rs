@@ -28,7 +28,9 @@ pub enum Normalization {
 pub fn analyze(input: &str, top: u32) -> Result<Analysis, ToolkitError> {
     check_input(input.len(), TEXT_MAX_BYTES)?;
     if top > TOP_MAX {
-        return Err(ToolkitError::invalid(format!("top must be between 0 and {TOP_MAX}")));
+        return Err(ToolkitError::invalid(format!(
+            "top must be between 0 and {TOP_MAX}"
+        )));
     }
     let mut frequency = BTreeMap::<String, u32>::new();
     let mut words = 0u32;
@@ -66,7 +68,9 @@ pub fn normalize(input: &str, form: Normalization) -> Result<String, ToolkitErro
     let mut output = String::new();
     for ch in chars {
         if output.len() + ch.len_utf8() > TEXT_MAX_BYTES {
-            return Err(ToolkitError::limit(format!("Normalized output exceeds {TEXT_MAX_BYTES} bytes")));
+            return Err(ToolkitError::limit(format!(
+                "Normalized output exceeds {TEXT_MAX_BYTES} bytes"
+            )));
         }
         output.push(ch);
     }
@@ -90,16 +94,24 @@ mod component {
                 words: a.words,
                 lines: a.lines,
                 unique_words: a.unique_words,
-                top_words: a.top_words.into_iter().map(|w| WordCount {
-                    word: w.word, count: w.count,
-                }).collect(),
+                top_words: a
+                    .top_words
+                    .into_iter()
+                    .map(|w| WordCount {
+                        word: w.word,
+                        count: w.count,
+                    })
+                    .collect(),
             })
         }
         fn normalize(input: String, form: Normalization) -> Result<String, ToolkitError> {
-            Ok(super::normalize(&input, match form {
-                Normalization::Nfc => super::Normalization::Nfc,
-                Normalization::Nfkc => super::Normalization::Nfkc,
-            })?)
+            Ok(super::normalize(
+                &input,
+                match form {
+                    Normalization::Nfc => super::Normalization::Nfc,
+                    Normalization::Nfkc => super::Normalization::Nfkc,
+                },
+            )?)
         }
     }
     export!(Component);
@@ -129,10 +141,21 @@ mod tests {
         assert_eq!((a.words, a.lines), (0, 0));
         assert!(a.top_words.is_empty());
         use toolkit_common::ErrorCode;
-        assert_eq!(analyze("hello", TOP_MAX + 1).unwrap_err().code, ErrorCode::InvalidInput);
-        assert_eq!(analyze(&"a".repeat(TEXT_MAX_BYTES + 1), 0).unwrap_err().code, ErrorCode::LimitExceeded);
+        assert_eq!(
+            analyze("hello", TOP_MAX + 1).unwrap_err().code,
+            ErrorCode::InvalidInput
+        );
+        assert_eq!(
+            analyze(&"a".repeat(TEXT_MAX_BYTES + 1), 0)
+                .unwrap_err()
+                .code,
+            ErrorCode::LimitExceeded
+        );
         // NFKC can expand (U+FDFA is 3 bytes and becomes 33): the output cap applies.
         let expanding = "\u{FDFA}".repeat(TEXT_MAX_BYTES / 3);
-        assert_eq!(normalize(&expanding, Normalization::Nfkc).unwrap_err().code, ErrorCode::LimitExceeded);
+        assert_eq!(
+            normalize(&expanding, Normalization::Nfkc).unwrap_err().code,
+            ErrorCode::LimitExceeded
+        );
     }
 }
