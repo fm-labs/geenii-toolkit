@@ -64,6 +64,11 @@ enum Command {
         #[command(subcommand)]
         command: modules::diff::Cmd,
     },
+    /// Base64 (standard/URL-safe) encoding and data: URLs.
+    Base64 {
+        #[command(subcommand)]
+        command: modules::base64::Cmd,
+    },
 }
 
 fn run(args: Args) -> anyhow::Result<host::Exit> {
@@ -80,6 +85,7 @@ fn run(args: Args) -> anyhow::Result<host::Exit> {
         Command::Encoding { command } => modules::encoding::run(&root, command),
         Command::Regex { command } => modules::regex::run(&root, command),
         Command::Markdown { command } => modules::markdown::run(&root, command),
+        Command::Base64 { command } => modules::base64::run(&root, command),
     }
 }
 

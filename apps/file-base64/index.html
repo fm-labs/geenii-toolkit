@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>File ⇄ Base64 · Toolkit</title>
+  <link rel="stylesheet" href="../shared/style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="../"><span class="mark" aria-hidden="true">T<span>.</span></span><span><strong>toolkit</strong><small>geenii · WASM</small></span></a>
+    <nav class="topbar-nav" aria-label="Toolkit"><a class="back" href="../">← All tools</a><span class="connection"><span class="local-dot"></span> On-device</span></nav>
+  </header>
+  <main class="content">
+    <section class="panel" aria-labelledby="title">
+      <div class="panel-head"><div><p class="eyebrow">BASE64 · FILE</p><h1 id="title">Turn a file into Base64, and back.</h1><p>Encode any file as Base64 text or a <code>data:</code> URL, or decode Base64 and data URLs into a downloadable file.</p></div><span class="module-state" id="module-state">Not loaded</span></div>
+      <div class="work-grid">
+        <div class="card">
+          <div class="card-head"><h2>Input</h2><button id="sample" type="button" class="link-button">Use sample</button></div>
+          <form id="tool-form">
+            <fieldset class="checks">
+              <legend>Direction</legend>
+              <label><input type="radio" name="mode" value="encode" checked> File → Base64</label>
+              <label><input type="radio" name="mode" value="decode"> Base64 / data URL → File</label>
+            </fieldset>
+            <label class="file-drop" for="file-input"><span class="file-icon" aria-hidden="true">64</span><strong>Choose or drop a file</strong><span id="file-hint">Any file type · up to 48 MiB</span><input id="file-input" type="file"></label>
+            <p class="file-name" id="file-name">No file selected</p>
+            <div id="encode-options">
+              <div class="form-row">
+                <div><label for="format">Output</label><select id="format"><option value="base64">Base64 (standard)</option><option value="url-safe">Base64url (URL- and filename-safe)</option><option value="data-url">Data URL (data:…;base64,…)</option></select></div>
+                <div><label for="wrap">Line breaks</label><select id="wrap"><option value="0">One line</option><option value="76">Every 76 characters (MIME)</option><option value="64">Every 64 characters (PEM)</option></select></div>
+              </div>
+              <div class="form-row">
+                <div><label for="media-type">Media type (data URL)</label><input id="media-type" type="text" autocomplete="off" spellcheck="false" placeholder="From the file, e.g. image/png"></div>
+              </div>
+              <fieldset class="checks"><label><input type="checkbox" id="padding" checked> Pad with “=” to a multiple of 4 characters</label></fieldset>
+            </div>
+            <div id="decode-options" hidden>
+              <label for="b64-input">Base64 text or data URL</label>
+              <textarea id="b64-input" rows="7" spellcheck="false" autocomplete="off" placeholder="Paste Base64 or data:…;base64,… here, or choose a text file above"></textarea>
+              <div class="form-row">
+                <div><label for="alphabet">Alphabet</label><select id="alphabet"><option value="any">Detect (standard or URL-safe)</option><option value="standard">Standard only (+ /)</option><option value="url-safe">URL-safe only (- _)</option></select></div>
+                <div><label for="pad-policy">“=” padding</label><select id="pad-policy"><option value="optional">Optional</option><option value="required">Required</option><option value="forbidden">Not allowed</option></select></div>
+              </div>
+              <fieldset class="checks"><label><input type="checkbox" id="ignore-whitespace" checked> Ignore spaces and line breaks</label></fieldset>
+            </div>
+            <div class="actions"><button type="submit" class="primary">Convert <span aria-hidden="true">→</span></button><button type="button" class="cancel" id="cancel" hidden>Cancel</button></div>
+            <p class="hint">Pasted text takes precedence over a chosen file when decoding. Input starting with <code>data:</code> is read as a data URL. Base64 is an encoding, not encryption: anyone can decode it.</p>
+          </form>
+        </div>
+        <div class="card result-card">
+          <div class="card-head"><h2>Result</h2><button class="link-button" id="copy" type="button" hidden>Copy</button></div>
+          <div id="result" class="results" aria-live="polite"><div class="empty"><span class="empty-icon">64</span><strong>The result appears here</strong><p>Choose a file to encode, or paste Base64 to decode.</p></div></div>
+        </div>
+      </div>
+    </section>
+    <footer>geenii-toolkit <span>base64@0.1.0</span> <span>•</span> Rust + WebAssembly <span>•</span> No uploads</footer>
+  </main>
+</body>
+</html>

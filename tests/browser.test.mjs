@@ -81,7 +81,7 @@ for (const browserName of BROWSERS) describe(browserName, () => {
   test("launcher links every microapp and loads no module", async () => {
     const s = await open("./");
     const links = await s.page.locator(".launcher a").evaluateAll(as => as.map(a => a.getAttribute("href")));
-    assert.deepEqual(links, ["text-analyze/", "text-normalize/", "image-convert/", "image-resize/", "text-diff/", "text-markdown/", "markdown-toc/", "text-regex/", "encoding-convert/", "hash-checksum/"]);
+    assert.deepEqual(links, ["text-analyze/", "text-normalize/", "image-convert/", "image-resize/", "text-diff/", "text-markdown/", "markdown-toc/", "text-regex/", "encoding-convert/", "hash-checksum/", "file-base64/"]);
     await s.page.waitForLoadState("networkidle");
     assert.deepEqual(s.moduleRequests(), []);
     await s.close();
@@ -344,6 +344,48 @@ for (const browserName of BROWSERS) describe(browserName, () => {
     await page.locator("#result .error").waitFor();
     assert.match(await errorText(page), /hexadecimal.*\(at byte 1\)$/);
     assertOnlyModule(s, "hash");
+    await s.close();
+  });
+
+  test("file-base64: encode a file, data URL, decode back to a download, error position", async () => {
+    const SAMPLE_B64 = "R3LDvMOfZSDwn5GLCg=="; // "Grüße 👋\n"
+    const s = await open("file-base64/");
+    const { page } = s;
+    await page.waitForLoadState("networkidle");
+    assert.deepEqual(s.moduleRequests(), []);
+    await page.locator("#sample").click();
+    await page.locator("#file-name", { hasText: "greeting.txt" }).waitFor();
+    await submit(page);
+    await page.locator("#result pre.base64-output").waitFor();
+    assert.equal(await page.locator("#result pre.base64-output").textContent(), SAMPLE_B64);
+
+    await page.locator("#format").selectOption("data-url");
+    await page.locator("#media-type").fill("text/plain;charset=utf-8");
+    await submit(page);
+    await page.locator("#result pre.base64-output", { hasText: "data:" }).waitFor();
+    assert.equal(await page.locator("#result pre.base64-output").textContent(), "data:text/plain;charset=utf-8;base64," + SAMPLE_B64);
+
+    // Decode: the sample data URL becomes a text download.
+    await page.locator("input[name=mode][value=decode]").check();
+    await page.locator("#sample").click();
+    await submit(page);
+    await page.locator("#result a.download").waitFor();
+    assert.equal(await page.locator("#result pre.encoding-preview").textContent(), "Grüße 👋\n");
+    const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#result a.download").click()]);
+    assert.equal(download.suggestedFilename(), "decoded.txt");
+    assert.equal(await readFile(await download.path(), "utf8"), "Grüße 👋\n");
+
+    // Malformed Base64: the guest's byte offset reaches the page. Any non-ASCII character is
+    // itself the first error, so the second case uses a later ASCII offending character.
+    await page.locator("#b64-input").fill("é Zm9v!");
+    await submit(page);
+    await page.locator("#result .error").waitFor();
+    assert.match(await errorText(page), /U\+00E9 is not a base64 character \(at byte 0\)$/);
+    await page.locator("#b64-input").fill("Zm9vYmFy!");
+    await submit(page);
+    await page.locator("#result .error", { hasText: "'!'" }).waitFor();
+    assert.match(await errorText(page), /\(at byte 8\)$/);
+    assertOnlyModule(s, "base64");
     await s.close();
   });
 

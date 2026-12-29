@@ -121,3 +121,6 @@ a { color: inherit; }
 .toc-tree li { margin: 3px 0; }
 .toc-anchor { margin-left: 8px; color: var(--muted); font-size: 11px; }
 .toc-markdown { margin-bottom: 14px; }
+/* file-base64 */
+.base64-output { word-break: break-all; font-size: 12px; }
+#b64-input { word-break: break-all; }

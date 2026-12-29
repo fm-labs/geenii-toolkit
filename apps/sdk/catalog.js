@@ -97,6 +97,20 @@ export const MODULES = deepFreeze({
       listEncodings: [],
     },
   },
+  base64: {
+    version: "0.1.0", status: "stable", maxBytes: 48 * MiB,
+    operations: {
+      encode: [bytes("input"), record("options", [
+        oneOf("alphabet", ["standard", "url-safe"]), bool("padding"), int("lineLength", 0, 1024),
+      ])],
+      decode: [text("input"), record("options", [
+        oneOf("alphabet", ["standard", "url-safe", "any"]), oneOf("padding", ["optional", "required", "forbidden"]),
+        bool("ignoreWhitespace"),
+      ])],
+      encodeDataUrl: [bytes("input"), text("mediaType")],
+      decodeDataUrl: [text("input")],
+    },
+  },
   markdown: {
     version: "0.2.0", status: "stable", maxBytes: 4 * MiB,
     operations: {

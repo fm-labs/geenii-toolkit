@@ -1,0 +1,16 @@
+[package]
+name = "toolkit-base64"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# No codec dependency: RFC 4648 base64 is a few dozen lines, and a hand-written decoder
+# can report the exact byte offset of every malformed character.
+[dependencies]
+toolkit-common.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wit-bindgen.workspace = true

@@ -161,6 +161,24 @@ Options: `minLevel`, `maxLevel` (1–6, `minLevel` ≤ `maxLevel`, else `invalid
 
 At most 2,000 entries (`truncated: true`). This toolkit's own HTML output has no heading ids, so the anchors are for pages rendered elsewhere (GitHub, GitLab-compatible renderers, static site generators that use the same rule).
 
+## base64@0.1.0
+
+RFC 4648 Base64 with the standard (`+`, `/`) and URL- and filename-safe (`-`, `_`) alphabets, and RFC 2397 `data:` URLs. Input at most 48 MiB (bytes to encode or text to decode), output at most 64 MiB. Error offsets are UTF-8 byte offsets in the input text. Base64 is an encoding, not encryption.
+
+`encode(input: list<u8>, options) -> result<string, toolkit-error>`
+Options: `alphabet` `standard` | `url-safe`; `padding` (append `=` to a multiple of 4 characters); `lineLength` 0 (one line) or 4–1024 (`\n` after every N characters: 76 for MIME, 64 for PEM; no trailing newline). Other line lengths are `invalid-input`; a result over 64 MiB is `limit-exceeded`.
+
+`decode(input: string, options) -> result<decode-result, toolkit-error>`
+Options: `alphabet` `standard` | `url-safe` | `any` (either, but mixing `+`/`/` with `-`/`_` in one input is an error); `padding` `optional` (absent, or exactly right) | `required` | `forbidden`; `ignoreWhitespace` (skip space, tab, CR, LF, form feed; otherwise they are errors). Returns `{bytes, alphabet, padded, whitespace}` (`alphabet` is `standard` when the input has no `+/-_`). Every defect is `malformed-data` with the offset of the offending character: a character outside the alphabet, data after `=`, a wrong number of `=`, a single leftover character, or non-zero bits after the last whole byte (non-canonical input such as `Zh==`).
+
+`encode-data-url(input: list<u8>, media-type: string) -> result<string, toolkit-error>`
+Returns `data:<media-type>;base64,<padded standard Base64>`. The media type is `type/subtype` plus optional `;name=value` parameters, all RFC 2045 tokens (no spaces or quoted strings), at most 255 bytes; otherwise `invalid-input` with the offset in the media type. An empty media type is written as `application/octet-stream`.
+
+`decode-data-url(input: string) -> result<data-url, toolkit-error>`
+Returns `{mediaType, base64, bytes}`. Follows the WHATWG fetch rules: the scheme is case-insensitive, surrounding spaces and a `#fragment` are ignored, the payload is percent-decoded, and a header ending in `;base64` (any case) is then Base64-decoded forgivingly (whitespace skipped, either alphabet, padding optional, trailing bits ignored). A missing media type becomes `text/plain;charset=US-ASCII`, and one starting with `;` gets `text/plain` in front. Not starting with `data:` is `invalid-input`; no `,` is `malformed-data`. Base64 error offsets point into the URL unless the payload contained `%` escapes (then no offset).
+
+CLI: `toolkit base64 encode FILE [--url-safe] [--no-padding] [--wrap N]`, `decode FILE [--alphabet any|standard|url-safe] [--padding optional|required|forbidden] [--strict-whitespace]`, `data-url FILE [--media-type TYPE]`, `parse-data-url FILE [--json]`; all take `-o OUT` (default stdout, never overwrites). Decoded bytes are written raw.
+
 ## CLI exit codes
 
 | Code | Meaning |
@@ -177,4 +195,4 @@ Results go to stdout; diagnostics and warnings (e.g. replacement counts) go to s
 
 ## Versioning
 
-text, inspect and image are at 0.2.0 (0.2.0 changed their error type: a breaking change, so they got a new version and deployment folder); markdown is at 0.2.0 (added `toc`); the other modules are at 0.1.0. Each module's version must agree in four places: `catalog.js`, the WIT `package` line, the crate's Cargo version and `VERSION` in `hosts/cli/src/modules/<module>.rs`. `pnpm run build` refuses to build when they differ (`scripts/versions.mjs`), and `tests/host.test.mjs` checks the same. An exported interface change requires coordinated WIT, host and guest updates, a new semver version and release path. Do not mutate a published immutable release.
+text, inspect and image are at 0.2.0 (0.2.0 changed their error type: a breaking change, so they got a new version and deployment folder); markdown is at 0.2.0 (added `toc`); the other modules (including the new base64) are at 0.1.0. Each module's version must agree in four places: `catalog.js`, the WIT `package` line, the crate's Cargo version and `VERSION` in `hosts/cli/src/modules/<module>.rs`. `pnpm run build` refuses to build when they differ (`scripts/versions.mjs`), and `tests/host.test.mjs` checks the same. An exported interface change requires coordinated WIT, host and guest updates, a new semver version and release path. Do not mutate a published immutable release.

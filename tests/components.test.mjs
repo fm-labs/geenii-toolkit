@@ -179,6 +179,37 @@ test("markdown component: analysis, safe HTML, blocked URLs, structured errors",
   });
   assert.equal(guestError(() => m.toc("# a", { minLevel: 3, maxLevel: 2 })).code, "invalid-input");
 });
+test("base64 component: RFC 4648 vectors, options, data URLs, structured errors, Node Buffer parity", async () => {
+  const b = await api("base64");
+  const STD = { alphabet: "standard", padding: true, lineLength: 0 };
+  const ANY = { alphabet: "any", padding: "optional", ignoreWhitespace: true };
+  for (const [plain, coded] of [["", ""], ["f", "Zg=="], ["fo", "Zm8="], ["foo", "Zm9v"], ["foobar", "Zm9vYmFy"]]) {
+    assert.equal(b.encode(utf8(plain), STD), coded);
+    assert.equal(Buffer.from(b.decode(coded, ANY).bytes).toString(), plain);
+  }
+  const all = Uint8Array.from({ length: 256 }, (_, i) => i);
+  assert.equal(b.encode(all, STD), Buffer.from(all).toString("base64"));
+  assert.equal(b.encode(all, { alphabet: "url-safe", padding: false, lineLength: 0 }), Buffer.from(all).toString("base64url"));
+  const wrapped = b.encode(all, { ...STD, lineLength: 76 });
+  assert.deepEqual(wrapped.split("\n").map(l => l.length), [76, 76, 76, 76, 40]); // 344 characters
+  assert.deepEqual(b.decode(wrapped, ANY), { bytes: all, alphabet: "standard", padded: true, whitespace: 4 });
+  assert.deepEqual(b.decode("-_8", ANY), { bytes: new Uint8Array([0xfb, 0xff]), alphabet: "url-safe", padded: false, whitespace: 0 });
+  // Byte offsets are UTF-8 positions; options are enforced.
+  assert.deepEqual(guestError(() => b.decode("Zé9v", ANY)), { code: "malformed-data", message: "U+00E9 is not a base64 character", offset: 1 });
+  assert.equal(guestError(() => b.decode("Zm9vYg", { alphabet: "standard", padding: "required", ignoreWhitespace: false })).offset, 6);
+  assert.equal(guestError(() => b.decode("+_8=", ANY)).offset, 1);
+  assert.equal(guestError(() => b.decode("Zh==", ANY)).code, "malformed-data");
+  assert.equal(guestError(() => b.encode(all, { ...STD, lineLength: 3 })).code, "invalid-input");
+
+  assert.equal(b.encodeDataUrl(utf8("Grüße 👋\n"), "text/plain;charset=utf-8"), "data:text/plain;charset=utf-8;base64,R3LDvMOfZSDwn5GLCg==");
+  assert.equal(b.encodeDataUrl(new Uint8Array(), ""), "data:application/octet-stream;base64,");
+  assert.deepEqual(guestError(() => b.encodeDataUrl(all, "text/plain,x")), { code: "invalid-input", message: "Invalid media type: expected ';' before a parameter (found ',')", offset: 10 });
+  const png = new Uint8Array(await readFile(fixture));
+  const d = b.decodeDataUrl(b.encodeDataUrl(png, "image/png"));
+  assert.deepEqual(d, { mediaType: "image/png", base64: true, bytes: png });
+  assert.deepEqual(b.decodeDataUrl("data:,a%20b"), { mediaType: "text/plain;charset=US-ASCII", base64: false, bytes: utf8("a b") });
+  assert.equal(guestError(() => b.decodeDataUrl("https://example.com/")).code, "invalid-input");
+});
 test("manifest lists every module's actual generated entries", async () => {
   const m = JSON.parse(await readFile(new URL("manifest.json", base), "utf8"));
   for (const [name, { version }] of Object.entries(MODULES)) {

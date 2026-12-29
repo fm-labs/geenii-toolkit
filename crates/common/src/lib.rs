@@ -23,6 +23,9 @@ pub const MARKDOWN_MAX_INPUT: usize = 4 * 1024 * 1024;
 pub const MARKDOWN_MAX_OUTPUT: usize = 16 * 1024 * 1024;
 /// Headings, links and code blocks listed by analyze (each).
 pub const MARKDOWN_MAX_ITEMS: usize = 2_000;
+/// Base64 input (bytes to encode, or text to decode) and produced output.
+pub const BASE64_MAX_INPUT: usize = 48 * 1024 * 1024;
+pub const BASE64_MAX_OUTPUT: usize = 64 * 1024 * 1024;
 /// Old + new text together.
 pub const DIFF_MAX_BYTES: usize = 4 * 1024 * 1024;
 /// Tokens (lines or words) per side.

@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["crates/common", "crates/text", "crates/inspect", "crates/image", "crates/hash", "crates/diff", "crates/encoding", "crates/regex", "crates/markdown", "hosts/cli"]
-default-members = ["crates/common", "crates/text", "crates/inspect", "crates/image", "crates/hash", "crates/diff", "crates/encoding", "crates/regex", "crates/markdown"]
+members = ["crates/common", "crates/text", "crates/inspect", "crates/image", "crates/hash", "crates/diff", "crates/encoding", "crates/regex", "crates/markdown", "crates/base64", "hosts/cli"]
+default-members = ["crates/common", "crates/text", "crates/inspect", "crates/image", "crates/hash", "crates/diff", "crates/encoding", "crates/regex", "crates/markdown", "crates/base64"]
 
 [workspace.package]
 version = "0.1.0"

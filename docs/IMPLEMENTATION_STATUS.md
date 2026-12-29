@@ -4,6 +4,18 @@ Running work log for the expansion roadmap in `expansion-plan.md`. Newest milest
 
 ---
 
+## base64@0.1.0: `file-base64` tool (2026-12-29)
+
+New module `crates/base64` (`toolkit:base64@0.1.0`) and microapp `apps/file-base64/` ("File ⇄ Base64" on the start page). The next TODO item (`text-base64`) can reuse the same module: text is UTF-8 bytes to `encode` / from `decode`.
+
+- **Contract.** `encode(bytes, {alphabet, padding, lineLength})`, `decode(text, {alphabet, padding, ignoreWhitespace})` → `{bytes, alphabet, padded, whitespace}`, `encode-data-url(bytes, media-type)`, `decode-data-url(text)` → `{mediaType, base64, bytes}`. Limits in `toolkit-common`: `BASE64_MAX_INPUT` 48 MiB, `BASE64_MAX_OUTPUT` 64 MiB (48 MiB encodes to exactly 64 MiB unwrapped); catalog `maxBytes` 48 MiB.
+- **Decisions.** No codec dependency: a hand-written RFC 4648 codec reports the byte offset of every defect. `decode` is canonical (rejects non-zero trailing bits, inexact padding, mixed alphabets); `decode-data-url` follows WHATWG fetch (percent-decode, then forgiving base64) and is lenient on the same points, as browsers are. Media types for `encode-data-url` are restricted to RFC 2045 tokens (no quoted strings) so the result never needs escaping.
+- **CLI.** `toolkit base64 encode|decode|data-url|parse-data-url`; decoded bytes go raw to `-o` (default stdout).
+- **Microapp.** One page, two directions (radio): file → Base64 / Base64url / data URL with MIME or PEM line breaks; pasted text or a text file → file download (extension from the data URL's media type, else `.txt` for UTF-8 or `.bin`), with a UTF-8 preview and the first 64 bytes in hex. `filePicker` gained a `type` getter (the browser-reported MIME type).
+- **Tests added.** Rust unit tests (RFC 4648 vectors, all 256 byte values × alphabets × padding, wrapping, offsets for every malformed case, option enforcement, data URLs, limits); `tests/components.test.mjs` (Node `Buffer` parity for base64/base64url, structured errors, PNG data-URL round trip); `tests/cli.test.mjs` (binary stdout round trip, data URLs, exit codes 2 and 4); `tests/browser.test.mjs` (launcher list, encode, data URL, decode download, UTF-8 error offsets); metrics workload.
+- **Not yet run.** The session that wrote this could not execute `cargo` or `node`, so nothing above has been compiled or run yet. To verify: `cargo fmt --check`, `cargo clippy --workspace -- -D warnings` (also with `--target wasm32-unknown-unknown -p toolkit-base64`), `cargo test -p toolkit-base64`, `pnpm run build base64`, `cargo build --release -p toolkit-cli`, then `pnpm run check:js`, `test:host`, `test:wasm`, `test:cli` and `test:browser`. A second session (also without permission to run `cargo`/`node` scripts) reviewed the code by hand against the test expectations and fixed one wrong browser-test case (`"ééZm9v!"` cannot report `'!'`: the first `é` is the error); it is still uncompiled and untested.
+- **Not covered.** No MCP tool for base64 yet (`hosts/mcp` keeps its three-module allowlist).
+
 ## MCP proof of concept (2026-12-29)
 
 Goal: check that the MCP design in `mcp-implementation-plan.md` works before adding more tools. Covers MCP-0 (real stdio server, real WASM call, handshake/list/call from a real client), plus the riskiest parts of MCP-1 (worker runtime, lazy loading, timeouts and cancellation, root-confined file reads) and MCP-2 (install from npm tarballs and run via `npx`, outside the checkout). Details and usage: `docs/MCP.md`.

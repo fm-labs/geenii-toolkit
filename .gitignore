@@ -1,4 +1,5 @@
 .idea/
+.geenii/
 /target/
 /dist/
 /node_modules/

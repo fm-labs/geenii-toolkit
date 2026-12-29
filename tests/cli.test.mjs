@@ -219,3 +219,35 @@ test("markdown: toc as Markdown list and JSON", () => {
   assert.equal(bad.status, 4);
   assert.match(bad.stderr, /^toolkit: invalid-input: /);
 });
+test("base64: encode options, binary round trip through stdout, data URLs, strict decode errors", () => {
+  const all = Buffer.from(Array.from({ length: 256 }, (_, i) => i));
+  const e = spawnSync(binary, ["--components", components, "base64", "encode", "-"], { input: all, encoding: "utf8" });
+  assert.equal(e.status, 0, e.stderr);
+  assert.equal(e.stdout, all.toString("base64"));
+  const url = spawnSync(binary, ["--components", components, "base64", "encode", "-", "--url-safe", "--no-padding"], { input: Buffer.from([0xfb, 0xff]), encoding: "utf8" });
+  assert.equal(url.stdout, "-_8");
+  const wrapped = cli(["base64", "encode", fixture, "--wrap", "64"]);
+  assert.equal(wrapped.status, 0, wrapped.stderr);
+  assert.ok(wrapped.stdout.includes("\n"));
+  assert.ok(wrapped.stdout.split("\n").every(line => line.length <= 64));
+  // Decoding writes raw bytes: stdout must carry exactly the original file.
+  const d = spawnSync(binary, ["--components", components, "base64", "decode", "-"], { input: wrapped.stdout });
+  assert.equal(d.status, 0, d.stderr.toString());
+  assert.ok(d.stdout.equals(readFileSync(fixture)));
+
+  const dataUrl = cli(["base64", "data-url", fixture, "--media-type", "image/png"]);
+  assert.equal(dataUrl.status, 0, dataUrl.stderr);
+  assert.equal(dataUrl.stdout, "data:image/png;base64," + readFileSync(fixture).toString("base64"));
+  assert.deepEqual(JSON.parse(cli(["base64", "parse-data-url", "-", "--json"], dataUrl.stdout).stdout),
+    { mediaType: "image/png", base64: true, bytes: readFileSync(fixture).length });
+  const p = spawnSync(binary, ["--components", components, "base64", "parse-data-url", "-"], { input: dataUrl.stdout });
+  assert.ok(p.stdout.equals(readFileSync(fixture)));
+
+  const bad = cli(["base64", "decode", "-", "--strict-whitespace"], "Zm9v\n");
+  assert.equal(bad.status, 4);
+  assert.match(bad.stderr, /^toolkit: malformed-data: .*\(at 4\)/);
+  assert.equal(cli(["base64", "decode", "-", "--padding", "required"], "Zm8").status, 4);
+  assert.equal(cli(["base64", "data-url", "-", "--media-type", "not a type"], "x").status, 4);
+  assert.equal(cli(["base64", "encode", "-", "--wrap", "2"], "x").status, 4);
+  assert.equal(cli(["base64", "decode", "-", "--alphabet", "base32"], "x").status, 2);
+});

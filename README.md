@@ -16,6 +16,7 @@ A set of small, private browser tools for text, files and images: analyze, compa
 | Find & replace | `/text-regex/` | Searches text with regular expressions, highlights matches and capture groups, and replaces with `$1` / `${name}` |
 | Convert encoding | `/encoding-convert/` | Reads a file saved in a legacy encoding (Windows-1252, Shift_JIS, UTF-16, …) and saves it as UTF-8 or another encoding |
 | File checksum | `/hash-checksum/` | Computes SHA-256, SHA-512 and BLAKE3 checksums of a file and checks one against an expected value |
+| File ⇄ Base64 | `/file-base64/` | Encodes any file as Base64 (standard or URL-safe, optional line breaks) or as a `data:` URL, and decodes Base64 or data URLs back into a file to download |
 
 The start page (`/`) links to all of them. Each tool has sample input and can cancel a running job. Text tools let you copy the result; file tools take a dropped or picked file and let you download the result.
 
@@ -26,6 +27,7 @@ The start page (`/`) links to all of them. Each tool has sample input and can ca
 | Text input | 4 MiB of UTF-8 text (diff: both texts together) |
 | Encoding conversion | 16 MiB file |
 | Checksums | 64 MiB file |
+| Base64 | 48 MiB file or Base64 text; 64 MiB result |
 | Image input | 32 MiB file, up to 8,192 px per edge and 16 million pixels (source and result) |
 | Image formats | PNG, JPEG, WebP; still images only |
 
@@ -92,6 +94,10 @@ toolkit regex replace notes.txt -p '(\d{4})-(\d{2})-(\d{2})' -r '$3.$2.$1'
 toolkit markdown analyze README.md
 toolkit markdown html README.md -o readme.html
 toolkit markdown toc README.md --max-level 3
+toolkit base64 encode logo.png --wrap 76 -o logo.b64
+toolkit base64 decode logo.b64 -o logo-copy.png
+toolkit base64 data-url logo.png --media-type image/png
+toolkit base64 parse-data-url url.txt -o image.png
 ```
 
 Run `toolkit --help` for all commands and options.

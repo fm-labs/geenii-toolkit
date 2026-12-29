@@ -63,6 +63,11 @@ const WORKLOADS = {
   },
   regex: { label: "find (\\p{L}+) (\\p{L}+) in ≈1 MiB, 2000 listed", run: (api, input) => api.find(input, "(\\p{L}+) (\\p{L}+)", F, 2000), input: textInput },
   markdown: { label: "toHtml ≈1 MiB Markdown (GFM)", run: (api, input) => api.toHtml(input, { rawHtml: "escape", gfm: true }), input: markdownInput },
+  base64: {
+    label: "decode 16 MiB as MIME-wrapped base64",
+    run: (api, input) => api.decode(input, { alphabet: "any", padding: "optional", ignoreWhitespace: true }),
+    input: api => api.encode(bytesInput(), { alphabet: "standard", padding: true, lineLength: 76 }),
+  },
 };
 
 // --- child mode: one fresh process per module so "cold" really is cold -----
@@ -188,6 +193,7 @@ function cliTimings() {
       encoding: ["encoding", "transcode", textFile, "--from", "utf-8", "--to", "utf-16le"],
       regex: ["regex", "find", textFile, "-p", "(\\p{L}+) (\\p{L}+)"],
       markdown: ["markdown", "html", mdFile],
+      base64: ["base64", "encode", binFile, "--wrap", "76"],
     };
     // Exit 1 is a negative result (texts differ), not a failure.
     const ok = { diff: [0, 1] };

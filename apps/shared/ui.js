@@ -112,6 +112,8 @@ export function filePicker(tool) {
   return {
     set(f) { input.value = ""; show(f); },
     get name() { return file?.name ?? "file"; },
+    /** MIME type the browser reports for the file ("" when unknown). */
+    get type() { return file?.type ?? ""; },
     async bytes() {
       if (!file) throw new Error("Choose a file or use the sample first.");
       if (file.size > maxBytes) throw new Error("File exceeds " + formatBytes(maxBytes));
