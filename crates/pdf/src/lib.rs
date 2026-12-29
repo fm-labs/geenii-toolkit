@@ -1,17 +1,19 @@
 //! PDF page operations: count pages, split a document into page ranges, and merge documents;
-//! and password protection (`encrypt`, see the `encrypt` module).
+//! and password protection (`encrypt` and `decrypt`, see those modules).
 //!
 //! Each output part is a new, self-contained PDF holding only the objects its pages reach
 //! (content, fonts, images, inherited page-tree attributes). Bookmarks (outlines) and the
 //! tagged-PDF structure tree are not copied, because they describe the whole document; links
 //! and other references to pages that are not in a part become null. Encrypted documents are
-//! refused (no password support). Nothing is rendered and no PDF scripts are run.
+//! refused by every operation but `decrypt`. Nothing is rendered and no PDF scripts are run.
 //!
 //! A merged document is a new PDF with one flat page tree holding the selected pages of every
 //! input in order, each page carrying its inherited attributes itself. Like a part, it holds
 //! only what those pages reach: catalog-level data of the inputs (bookmarks, named
 //! destinations, interactive-form dictionaries, structure trees) is not merged.
+mod decrypt;
 mod encrypt;
+pub use decrypt::{decrypt, Decrypted, Method, OpenedWith};
 pub use encrypt::{
     encrypt, Allow, Cipher, EncryptOptions, AES128_MAX_PASSWORD, AES256_MAX_PASSWORD, ENTROPY_MAX,
     ENTROPY_MIN,
@@ -41,6 +43,16 @@ const MAX_TREE_DEPTH: usize = 64;
 const DROPPED_CATALOG_KEYS: [&[u8]; 3] = [b"Outlines", b"StructTreeRoot", b"MarkInfo"];
 
 fn load(input: &[u8]) -> Result<Document, ToolkitError> {
+    let doc = parse(input, None)?;
+    if doc.was_encrypted() || doc.is_encrypted() || doc.trailer.has(b"Encrypt") {
+        return Err(encrypted());
+    }
+    Ok(doc)
+}
+
+/// Reads `input`; with a `password`, an encrypted document is decrypted while loading (by
+/// the empty user password first, then `password`), and a wrong password is `invalid-input`.
+fn parse(input: &[u8], password: Option<&str>) -> Result<Document, ToolkitError> {
     check_input(input.len(), PDF_MAX_INPUT)?;
     // PDF 1.7 (ISO 32000-1) 7.5.2: readers look for the header in the first 1024 bytes.
     let head = &input[..input.len().min(1024)];
@@ -50,19 +62,27 @@ fn load(input: &[u8]) -> Result<Document, ToolkitError> {
         ));
     }
     let options = LoadOptions {
+        password: password.map(Into::into),
         max_decompressed_size: Some(PDF_MAX_STREAM),
         ..LoadOptions::default()
     };
     let doc = Document::load_mem_with_options(input, options).map_err(|e| match e {
+        lopdf::Error::InvalidPassword if password.is_some_and(|p| !p.is_empty()) => {
+            ToolkitError::invalid("The password is incorrect")
+        }
+        lopdf::Error::InvalidPassword if password.is_some() => {
+            ToolkitError::new(ErrorCode::Encrypted, "The PDF needs a password to open")
+        }
+        lopdf::Error::Decryption(e) if password.is_some() => ToolkitError::new(
+            ErrorCode::UnsupportedOperation,
+            format!("Cannot decrypt this PDF: {e}"),
+        ),
         lopdf::Error::Decryption(_) | lopdf::Error::InvalidPassword => encrypted(),
         lopdf::Error::Decompress(_) => ToolkitError::limit(format!(
             "A compressed object or cross-reference stream expands beyond {PDF_MAX_STREAM} bytes"
         )),
         other => ToolkitError::malformed(format!("Cannot read the PDF: {other}")),
     })?;
-    if doc.was_encrypted() || doc.is_encrypted() || doc.trailer.has(b"Encrypt") {
-        return Err(encrypted());
-    }
     if doc.objects.len() > PDF_MAX_OBJECTS {
         return Err(ToolkitError::limit(format!(
             "The PDF has {} objects; maximum is {PDF_MAX_OBJECTS}",
@@ -75,7 +95,7 @@ fn load(input: &[u8]) -> Result<Document, ToolkitError> {
 fn encrypted() -> ToolkitError {
     ToolkitError::new(
         ErrorCode::Encrypted,
-        "The PDF is encrypted; encrypted documents are not supported",
+        "The PDF is encrypted; decrypt it first",
     )
 }
 
@@ -625,7 +645,10 @@ impl Renumber<'_> {
 #[cfg(target_arch = "wasm32")]
 mod component {
     wit_bindgen::generate!({ world: "pdf" });
-    use exports::api::{Cipher, EncryptOptions, Guest, MergeInput, Part, ToolkitError};
+    use exports::api::{
+        Cipher, Decrypted, EncryptOptions, Guest, MergeInput, Method, OpenedWith, Part,
+        Permissions, ToolkitError,
+    };
     toolkit_common::wit_error!(exports::api);
 
     fn parts(parts: Vec<super::Part>) -> Vec<Part> {
@@ -685,6 +708,33 @@ mod component {
                 },
             };
             Ok(super::encrypt(&input, &options, &entropy)?)
+        }
+        fn decrypt(input: Vec<u8>, password: String) -> Result<Decrypted, ToolkitError> {
+            let d = super::decrypt(&input, &password)?;
+            let a = d.permissions;
+            Ok(Decrypted {
+                bytes: d.bytes,
+                method: match d.method {
+                    super::Method::Aes256 => Method::Aes256,
+                    super::Method::Aes128 => Method::Aes128,
+                    super::Method::Rc4(bits) => Method::Rc4(bits),
+                },
+                opened_with: match d.opened_with {
+                    super::OpenedWith::NoPassword => OpenedWith::NoPassword,
+                    super::OpenedWith::UserPassword => OpenedWith::UserPassword,
+                    super::OpenedWith::OwnerPassword => OpenedWith::OwnerPassword,
+                },
+                permissions: Permissions {
+                    print: a.print,
+                    print_high_quality: a.print_high_quality,
+                    modify: a.modify,
+                    copy: a.copy,
+                    annotate: a.annotate,
+                    fill_forms: a.fill_forms,
+                    accessibility: a.accessibility,
+                    assemble: a.assemble,
+                },
+            })
         }
     }
     export!(Component);
@@ -1278,5 +1328,182 @@ mod tests {
         );
         let once = encrypt(&pdf, &ok, &ENTROPY).unwrap();
         assert_eq!(err(encrypt(&once, &ok, &ENTROPY)).0, ErrorCode::Encrypted);
+    }
+
+    /// An RC4-encrypted copy of `pdf` (V1 = 40-bit, V2 = `bits`), as older writers made them.
+    #[allow(deprecated)]
+    fn rc4(pdf: &[u8], bits: Option<usize>, user: &str, owner: &str) -> Vec<u8> {
+        use lopdf::encryption::{EncryptionState, EncryptionVersion, Permissions};
+        let mut doc = Document::load_mem(pdf).unwrap();
+        doc.trailer.set(
+            "ID",
+            vec![
+                Object::string_literal("0123456789abcdef"),
+                Object::string_literal("0123456789abcdef"),
+            ],
+        );
+        let permissions = Permissions::PRINTABLE | Permissions::COPYABLE;
+        let version = match bits {
+            None => EncryptionVersion::V1 {
+                document: &doc,
+                owner_password: owner,
+                user_password: user,
+                permissions,
+            },
+            Some(key_length) => EncryptionVersion::V2 {
+                document: &doc,
+                key_length,
+                owner_password: owner,
+                user_password: user,
+                permissions,
+            },
+        };
+        let state = EncryptionState::try_from(version).unwrap();
+        doc.encrypt(&state).unwrap();
+        let mut out = Vec::new();
+        doc.save_to(&mut out).unwrap();
+        out
+    }
+
+    #[test]
+    fn decrypts_aes_256_and_aes_128_with_either_password() {
+        for nested in [false, true] {
+            let pdf = sample(3, nested);
+            for (cipher, method) in [
+                (Cipher::Aes256, Method::Aes256),
+                (Cipher::Aes128, Method::Aes128),
+            ] {
+                let allow = Allow {
+                    copy: false,
+                    modify: false,
+                    ..Allow::ALL
+                };
+                let locked = protect(&pdf, "user", "owner", cipher, allow);
+                for (password, role) in [
+                    ("user", OpenedWith::UserPassword),
+                    ("owner", OpenedWith::OwnerPassword),
+                ] {
+                    let d = decrypt(&locked, password).unwrap();
+                    assert_eq!(d.method, method);
+                    assert_eq!(d.opened_with, role, "{cipher:?} {password}");
+                    assert_eq!(d.permissions, allow);
+                    // A plain PDF again: every operation accepts it, without an /Encrypt entry.
+                    let text = String::from_utf8_lossy(&d.bytes);
+                    assert!(!text.contains("/Encrypt") && text.contains("(Page 2)"));
+                    assert_eq!(page_count(&d.bytes).unwrap(), 3);
+                    assert_eq!(page_labels(&d.bytes), [1, 2, 3]);
+                    let doc = Document::load_mem(&d.bytes).unwrap();
+                    assert!(doc.catalog().unwrap().has(b"Outlines"));
+                    let info = doc.trailer.get(b"Info").unwrap().as_reference().unwrap();
+                    let title = doc.get_dictionary(info).unwrap().get(b"Title").unwrap();
+                    assert_eq!(title.as_str().unwrap(), b"Sample");
+                    // The file identifier is kept; it can be protected again.
+                    assert!(doc.trailer.has(b"ID"));
+                    let again = protect(&d.bytes, "new", "", Cipher::Aes256, Allow::ALL);
+                    assert_eq!(
+                        page_labels(&decrypt(&again, "new").unwrap().bytes),
+                        [1, 2, 3]
+                    );
+                }
+                assert_eq!(
+                    err(decrypt(&locked, "wrong")),
+                    (ErrorCode::InvalidInput, None)
+                );
+                assert_eq!(err(decrypt(&locked, "")).0, ErrorCode::Encrypted);
+            }
+        }
+    }
+
+    #[test]
+    fn decrypts_files_without_a_user_password() {
+        let pdf = sample(2, false);
+        let allow = Allow {
+            print: false,
+            ..Allow::ALL
+        };
+        for cipher in [Cipher::Aes256, Cipher::Aes128] {
+            let locked = protect(&pdf, "", "owner", cipher, allow);
+            let d = decrypt(&locked, "").unwrap();
+            assert_eq!(d.opened_with, OpenedWith::NoPassword);
+            assert_eq!(d.permissions, allow);
+            assert_eq!(page_labels(&d.bytes), [1, 2]);
+            assert_eq!(
+                decrypt(&locked, "owner").unwrap().opened_with,
+                OpenedWith::OwnerPassword
+            );
+            // A wrong password is reported even though none was needed.
+            assert_eq!(err(decrypt(&locked, "guess")).0, ErrorCode::InvalidInput);
+        }
+        // User password only: it is also the owner password.
+        let locked = protect(&pdf, "same", "", Cipher::Aes256, Allow::ALL);
+        assert_eq!(
+            decrypt(&locked, "same").unwrap().opened_with,
+            OpenedWith::OwnerPassword
+        );
+    }
+
+    #[test]
+    fn decrypts_rc4_and_object_streams() {
+        let pdf = sample(3, true);
+        for (bits, method) in [(None, Method::Rc4(40)), (Some(128), Method::Rc4(128))] {
+            let locked = rc4(&pdf, bits, "user", "owner");
+            assert_eq!(err(page_count(&locked)).0, ErrorCode::Encrypted);
+            let d = decrypt(&locked, "user").unwrap();
+            assert_eq!(d.method, method);
+            assert_eq!(d.opened_with, OpenedWith::UserPassword);
+            assert!(d.permissions.print && d.permissions.copy && !d.permissions.modify);
+            assert_eq!(page_labels(&d.bytes), [1, 2, 3]);
+            let d = decrypt(&locked, "owner").unwrap();
+            assert_eq!(d.opened_with, OpenedWith::OwnerPassword);
+            assert_eq!(err(decrypt(&locked, "nope")).0, ErrorCode::InvalidInput);
+        }
+        // Unicode passwords; input packed into object and cross-reference streams.
+        let mut doc = Document::load_mem(&pdf).unwrap();
+        let mut packed = Vec::new();
+        doc.save_with_options(
+            &mut packed,
+            lopdf::SaveOptions::builder()
+                .use_object_streams(true)
+                .use_xref_streams(true)
+                .build(),
+        )
+        .unwrap();
+        let locked = protect(&packed, "pässwörd ✓", "Ωwner", Cipher::Aes256, Allow::ALL);
+        let d = decrypt(&locked, "pässwörd ✓").unwrap();
+        assert_eq!(d.opened_with, OpenedWith::UserPassword);
+        assert_eq!(page_labels(&d.bytes), [1, 2, 3]);
+        let text = String::from_utf8_lossy(&d.bytes);
+        // No stale object or cross-reference streams of the input (lopdf writes one fresh
+        // cross-reference stream for input that had one).
+        assert!(!text.contains("/ObjStm") && text.matches("/XRef").count() <= 1);
+        assert_eq!(
+            decrypt(&locked, "Ωwner").unwrap().opened_with,
+            OpenedWith::OwnerPassword
+        );
+        let locked = protect(&packed, "café", "", Cipher::Aes128, Allow::ALL);
+        assert_eq!(
+            page_labels(&decrypt(&locked, "café").unwrap().bytes),
+            [1, 2, 3]
+        );
+    }
+
+    #[test]
+    fn decrypt_errors() {
+        let pdf = sample(1, false);
+        let m = decrypt(&pdf, "").unwrap_err();
+        assert_eq!(m.code, ErrorCode::InvalidInput);
+        assert!(m.message.contains("not encrypted"), "{}", m.message);
+        assert_eq!(err(decrypt(&pdf, "x")).0, ErrorCode::InvalidInput);
+        assert_eq!(err(decrypt(b"hello", "x")).0, ErrorCode::UnsupportedFormat);
+        let locked = protect(&pdf, "u", "o", Cipher::Aes256, Allow::ALL);
+        let m = decrypt(&locked, "").unwrap_err();
+        assert!(m.message.contains("needs a password"), "{}", m.message);
+        let m = decrypt(&locked, "U").unwrap_err();
+        assert_eq!(m.message, "The password is incorrect");
+        // A password SASLprep prohibits cannot be right.
+        assert_eq!(err(decrypt(&locked, "a\u{7}b")).0, ErrorCode::InvalidInput);
+        // Too large input is refused before parsing.
+        let big = vec![b' '; toolkit_common::PDF_MAX_INPUT + 1];
+        assert_eq!(err(decrypt(&big, "u")).0, ErrorCode::LimitExceeded);
     }
 }

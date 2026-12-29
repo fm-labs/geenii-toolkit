@@ -4,6 +4,16 @@ Running work log for the expansion roadmap in `expansion-plan.md`. Newest milest
 
 ---
 
+## pdf@0.4.0: `pdf-decrypt` tool (2026-12-29)
+
+New `decrypt` operation in `crates/pdf` (module bumped to 0.4.0, new release folder `pdf/0.4.0`; code in `crates/pdf/src/decrypt.rs`), CLI `toolkit pdf decrypt` and microapp `apps/pdf-decrypt/` ("Unlock PDF" on the start page). TODO item "Implement PDF decrypt tool".
+
+- **Contract.** `decrypt(bytes, password) -> {bytes, method: aes256 | aes128 | rc4(bits), openedWith: no-password | user-password | owner-password, permissions}` (see docs/API.md). lopdf decrypts while loading (`LoadOptions.password`; it tries the empty user password first). Loading is now `parse(input, password)` in lib.rs; `load` (all other operations) still refuses anything encrypted. Which password matched is checked against an encryption dictionary rebuilt from lopdf's `EncryptionState` (`encode()`) in a probe document, because lopdf drops the original and would otherwise accept any password for files with an empty user password. Wrong non-empty password = `invalid-input`; `""` for a locked file = `encrypted`.
+- **Gotcha.** lopdf's R3/R4 user-password check fills the unused half of the computed `/U` with `getrandom` bytes; in the wasm build that is the caller-seeded generator, which panicked (`unreachable` trap) for AES-128/RC4 files. `decrypt` seeds it with a constant for its duration (the bytes are never compared or written). Native tests could not catch this (OS randomness); `test:wasm` did.
+- **Microapp.** "Use sample" encrypts the built-in one-page sample with the module itself (password "sample", copying withheld) and fills in the password, so no encrypted fixture is shipped. Output named `<name>-unlocked.pdf` (a `-protected` suffix is dropped).
+- **Verified.** `cargo fmt`; `cargo clippy --workspace --all-targets -- -D warnings`; wasm32 clippy for `toolkit-pdf`; `cargo test -p toolkit-pdf` (20 tests, 4 new: AES-256/AES-128 round trips on flat and nested trees with user and owner password, reported method/role/permissions, bookmarks/info/ID kept, re-encryptable; empty user password, wrong password still refused, user-only = owner; RC4 40- and 128-bit; Unicode passwords on object-stream/xref-stream input with no stale streams in the output; every error path); `pnpm run build pdf`; `test:host` (9), `test:wasm` (14), `test:cli` (19), `test:browser` (36, Chromium and Firefox). Independent writer: a file encrypted by macOS PDFKit (AES-128 R4, every permission denied) decrypts with both its user and owner password, and PDFKit then reports the output as unencrypted, unlocked, 3 pages, copy and print allowed, text readable.
+- **Not covered.** No RC4 case in `test:wasm`/browser (native unit tests only); no public-key security handler; no MCP tool for pdf; no metrics workload.
+
 ## pdf@0.3.0: `pdf-encrypt` tool (2026-12-29)
 
 New `encrypt` operation in `crates/pdf` (module bumped to 0.3.0, new release folder `pdf/0.3.0`; code in `crates/pdf/src/encrypt.rs`), CLI `toolkit pdf encrypt` and microapp `apps/pdf-encrypt/` ("Protect PDF" on the start page). TODO item "Implement PDF encrypt tool"; "PDF decrypt tool" is next and should also go into this module (0.4.0).

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Unlock PDF · Toolkit</title>
+  <link rel="stylesheet" href="../shared/style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="../"><span class="mark" aria-hidden="true">T<span>.</span></span><span><strong>toolkit</strong><small>geenii · WASM</small></span></a>
+    <nav class="topbar-nav" aria-label="Toolkit"><a class="back" href="../">← All tools</a><span class="connection"><span class="local-dot"></span> On-device</span></nav>
+  </header>
+  <main class="content">
+    <section class="panel" aria-labelledby="title">
+      <div class="panel-head"><div><p class="eyebrow">PDF · DECRYPT</p><h1 id="title">Remove a PDF's password.</h1><p>Open a password-protected PDF with its password and save a copy without encryption or restrictions. The file and the password never leave this device.</p></div><span class="module-state" id="module-state">Not loaded</span></div>
+      <div class="work-grid">
+        <div class="card">
+          <div class="card-head"><h2>Input</h2><button id="sample" type="button" class="link-button">Use sample</button></div>
+          <form id="tool-form">
+            <label class="file-drop" for="file-input"><span class="file-icon" aria-hidden="true">PDF</span><strong>Choose or drop a protected PDF</strong><span>Encrypted PDF · up to 16 MiB</span><input id="file-input" type="file" accept="application/pdf,.pdf"></label>
+            <p class="file-name" id="file-name">No file selected</p>
+            <div class="form-row">
+              <div><label for="password">Password <small>(to open, or owner password)</small></label><input id="password" type="password" autocomplete="off" spellcheck="false" placeholder="leave empty if the file opens without one"></div>
+            </div>
+            <div class="actions"><button type="submit" class="primary">Remove password <span aria-hidden="true">→</span></button><button type="button" class="cancel" id="cancel" hidden>Cancel</button></div>
+            <p class="hint">Works with AES-256, AES-128 and RC4 encryption (the standard password security of PDF readers); certificate-protected files are not supported. Files that open without a password but restrict printing or copying can be unlocked with an empty password. The sample's password is "sample". Only unlock files you are entitled to. Digital signatures do not survive decryption.</p>
+          </form>
+        </div>
+        <div class="card result-card">
+          <div class="card-head"><h2>Result</h2><button class="link-button" id="copy" type="button" hidden>Copy</button></div>
+          <div id="result" class="results" aria-live="polite"><div class="empty"><span class="empty-icon">PDF</span><strong>The unlocked file appears here</strong><p>Choose a protected PDF and enter its password.</p></div></div>
+        </div>
+      </div>
+    </section>
+    <footer>geenii-toolkit <span>pdf@0.4.0</span> <span>•</span> Rust + WebAssembly <span>•</span> No uploads</footer>
+  </main>
+</body>
+</html>

@@ -384,6 +384,41 @@ test("pdf: encrypt with OS randomness, environment passwords, permissions; never
   }
 });
 
+test("pdf: decrypt with either password or the environment, reports the protection; never overwriting", () => {
+  const sample = join(root, "examples", "sample.pdf");
+  const dir = mkdtempSync(join(tmpdir(), "toolkit-pdf-decrypt-"));
+  try {
+    const locked = join(dir, "locked.pdf");
+    assert.equal(cli(["pdf", "encrypt", sample, "-o", locked, "--user-password", "user", "--owner-password", "owner", "--deny", "copy,modify"]).status, 0);
+    const out = join(dir, "plain.pdf");
+    const r = cli(["pdf", "decrypt", locked, "-o", out, "--password", "user"]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /AES-256, opened with the user password; restrictions removed: modify, copy/);
+    const plain = readFileSync(out, "latin1");
+    assert.ok(plain.startsWith("%PDF-") && !plain.includes("/Encrypt"));
+    assert.equal(cli(["pdf", "page-count", out]).stdout.trim(), cli(["pdf", "page-count", sample]).stdout.trim());
+    // Existing output: exit 3 before anything is read.
+    assert.equal(cli(["pdf", "decrypt", locked, "-o", out, "--password", "user"]).status, 3);
+    // Owner password from the environment, stdin to stdout.
+    const s = spawnSync(binary, ["--components", components, "pdf", "decrypt", "-", "-o", "-"],
+      { input: readFileSync(locked), env: { ...process.env, TOOLKIT_PDF_PASSWORD: "owner" } });
+    assert.equal(s.status, 0, String(s.stderr));
+    assert.match(String(s.stderr), /owner password/);
+    assert.ok(!s.stdout.toString("latin1").includes("/Encrypt"));
+    // Wrong, missing password and unencrypted input are input errors; nothing is written.
+    const wrong = cli(["pdf", "decrypt", locked, "-o", join(dir, "x.pdf"), "--password", "nope"]);
+    assert.equal(wrong.status, 4);
+    assert.match(wrong.stderr, /password is incorrect/);
+    const none = cli(["pdf", "decrypt", locked, "-o", join(dir, "x.pdf")]);
+    assert.equal(none.status, 4);
+    assert.match(none.stderr, /needs a password/);
+    assert.match(cli(["pdf", "decrypt", sample, "-o", join(dir, "x.pdf")]).stderr, /not encrypted/);
+    assert.ok(!existsSync(join(dir, "x.pdf")));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("pdf: merge files and stdin with page selections, never overwriting", () => {
   const sample = join(root, "examples", "sample.pdf");
   const dir = mkdtempSync(join(tmpdir(), "toolkit-pdf-merge-"));

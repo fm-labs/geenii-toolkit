@@ -3,7 +3,7 @@ use crate::host::fail;
 use std::collections::HashSet;
 use toolkit_common::{PDF_MAX_INPUT, PDF_MAX_MERGE_FILES, PDF_MAX_MERGE_INPUT};
 
-pub const VERSION: &str = "0.3.0";
+pub const VERSION: &str = "0.4.0";
 mod bind {
     wasmtime::component::bindgen!({ path: "../../crates/pdf/wit", world: "pdf" });
 }
@@ -91,6 +91,21 @@ pub enum Cmd {
         /// enforce these, the owner password lifts them.
         #[arg(long, value_enum, value_delimiter = ',')]
         deny: Vec<Permission>,
+    },
+    /// Remove password protection and permission restrictions from a PDF.
+    ///
+    /// Either the user or the owner password opens the file; none is needed when its user
+    /// password is empty. Prints how the file was protected to stderr. A password given as an
+    /// option is visible to other local users; prefer TOOLKIT_PDF_PASSWORD.
+    Decrypt {
+        /// Encrypted PDF ("-" reads stdin).
+        input: PathBuf,
+        /// Output file (never overwritten; "-" writes stdout).
+        #[arg(short, long)]
+        output: PathBuf,
+        /// User or owner password (empty: the file opens without one).
+        #[arg(long, env = "TOOLKIT_PDF_PASSWORD", hide_env_values = true)]
+        password: Option<String>,
     },
 }
 
@@ -261,6 +276,56 @@ pub fn run(root: &Path, cmd: Cmd) -> Result<Exit> {
                 .map_err(trap)?
                 .map_err(|e| crate::guest_err!(api, e))?;
             write_output(&output, &encrypted)?;
+        }
+        Cmd::Decrypt {
+            input,
+            output,
+            password,
+        } => {
+            if output != Path::new("-") && output.exists() {
+                return Err(fail(
+                    Exit::Io,
+                    format!("{} already exists (will not overwrite)", output.display()),
+                ));
+            }
+            let bytes = read_input(&input, PDF_MAX_INPUT)?;
+            let d = api
+                .call_decrypt(&mut s, &bytes, password.as_deref().unwrap_or(""))
+                .map_err(trap)?
+                .map_err(|e| crate::guest_err!(api, e))?;
+            let method = match d.method {
+                api::Method::Aes256 => "AES-256".to_string(),
+                api::Method::Aes128 => "AES-128".to_string(),
+                api::Method::Rc4(bits) => format!("RC4 {bits}-bit"),
+            };
+            let opened = match d.opened_with {
+                api::OpenedWith::NoPassword => "no password needed",
+                api::OpenedWith::UserPassword => "opened with the user password",
+                api::OpenedWith::OwnerPassword => "opened with the owner password",
+            };
+            let p = &d.permissions;
+            let withheld: Vec<&str> = [
+                (p.print, "print"),
+                (p.print_high_quality, "print-high-quality"),
+                (p.modify, "modify"),
+                (p.copy, "copy"),
+                (p.annotate, "annotate"),
+                (p.fill_forms, "fill-forms"),
+                (p.accessibility, "accessibility"),
+                (p.assemble, "assemble"),
+            ]
+            .into_iter()
+            .filter_map(|(allowed, name)| (!allowed).then_some(name))
+            .collect();
+            write_output(&output, &d.bytes)?;
+            eprintln!(
+                "Decrypted: {method}, {opened}; restrictions removed: {}",
+                if withheld.is_empty() {
+                    "none".to_string()
+                } else {
+                    withheld.join(", ")
+                }
+            );
         }
     }
     Ok(Exit::Ok)

@@ -145,7 +145,7 @@ export const MODULES = deepFreeze({
   },
   pdf: {
     // 64 MiB: all files of one merge together; each PDF is still at most 16 MiB (PDF_MAX_INPUT).
-    version: "0.3.0", status: "stable", maxBytes: 64 * MiB,
+    version: "0.4.0", status: "stable", maxBytes: 64 * MiB,
     operations: {
       pageCount: [bytes("input")],
       split: [bytes("input"), text("ranges")],
@@ -154,6 +154,9 @@ export const MODULES = deepFreeze({
       // 0.3.0. entropy: 32 to 1024 bytes from crypto.getRandomValues (checked by the module).
       encrypt: [bytes("input"), record("options", [text("userPassword"), text("ownerPassword"),
         oneOf("cipher", ["aes256", "aes128"]), PDF_PERMISSIONS]), bytes("entropy")],
+      // 0.4.0. Returns {bytes, method: {tag: "aes256" | "aes128" | "rc4", val?: bits},
+      // openedWith: "no-password" | "user-password" | "owner-password", permissions}.
+      decrypt: [bytes("input"), text("password")],
     },
   },
   regex: {

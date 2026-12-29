@@ -20,6 +20,7 @@ A set of small, private browser tools for text, files and images: analyze, compa
 | Split PDF | `/pdf-split/` | Splits a PDF into one file per page, per page range (`1-3, 5, 8-`) or per group of N pages, each to download |
 | Merge PDFs | `/pdf-merge/` | Merges several PDFs, or chosen pages of each (`1-3, 5`), into one file in the order you arrange them |
 | Protect PDF | `/pdf-encrypt/` | Encrypts a PDF with a password (AES-256 or AES-128) and sets what readers may do (print, copy, edit, …) |
+| Unlock PDF | `/pdf-decrypt/` | Removes a PDF's password (AES-256, AES-128 or RC4) and its print/copy/edit restrictions, given the password to open or the owner password |
 | CSV viewer & converter | `/csv-convert/` | Shows a CSV/TSV file's columns, warnings (ragged rows, duplicate headers, formula-like cells) and a paginated table, and saves it as JSON, CSV or TSV (optional spreadsheet-safe export) |
 | QR code generator | `/qr-code/` | Turns a link or text into a QR code (error correction level, size, margin, colors, transparent background) and saves it as PNG or SVG |
 
@@ -35,7 +36,7 @@ The start page (`/`) links to all of them. Each tool has sample input and can ca
 | Base64 | 48 MiB file or Base64 text; 64 MiB result |
 | CSV | 16 MiB UTF-8 file, 1,000,000 rows, 10,000 columns; 64 MiB result |
 | QR code | 2,953 bytes of text at Low error correction (1,273 at High; more for digits or upper-case text); PNG up to 4,096 px per edge |
-| PDF | 16 MiB unencrypted file, 20,000 objects; up to 1,000 output files and 64 MiB of output per split; up to 100 files (64 MiB together) and 10,000 pages per merge; encryption passwords up to 127 UTF-8 bytes (AES-256) or 32 Latin-1 characters (AES-128) |
+| PDF | 16 MiB file (unencrypted, except for decryption), 20,000 objects; up to 1,000 output files and 64 MiB of output per split; up to 100 files (64 MiB together) and 10,000 pages per merge; encryption passwords up to 127 UTF-8 bytes (AES-256) or 32 Latin-1 characters (AES-128) |
 | Image input | 32 MiB file, up to 8,192 px per edge and 16 million pixels (source and result) |
 | Image formats | PNG, JPEG, WebP; still images only |
 
@@ -117,6 +118,7 @@ toolkit pdf split report.pdf --pages 1-3,4-,7 -d parts/
 toolkit pdf split report.pdf --every 10 --prefix chapter
 toolkit pdf merge cover.pdf report.pdf appendix.pdf --pages 3=1-2 -o full.pdf
 TOOLKIT_PDF_USER_PASSWORD=secret toolkit pdf encrypt report.pdf --deny copy,modify -o protected.pdf
+TOOLKIT_PDF_PASSWORD=secret toolkit pdf decrypt protected.pdf -o report-unlocked.pdf
 ```
 
 Run `toolkit --help` for all commands and options.

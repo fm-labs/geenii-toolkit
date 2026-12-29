@@ -218,9 +218,9 @@ SVG 1.1: `viewBox` in modules (quiet zone included), `width`/`height` = modules 
 
 CLI: `toolkit qr info|svg|png|terminal [FILE | --text TEXT]` with `-e/--ec low|medium|quartile|high` (default medium) and `--min-version N`. A file or stdin (`-`) loses one trailing line break; `--text` is used as given. `info` prints the matrix fields (without `modules`) as JSON. `svg`/`png` take `--scale N` (8), `--quiet-zone N` (4), `--dark COLOR` (`#000000`), `--light COLOR` (`#ffffff`; colors are `#rgb`, `#rrggbb`, `#rrggbbaa` or `transparent`) and `-o OUT` (default stdout, never overwrites). `terminal` prints the code with half-block characters and a 2-module margin, light modules as blocks (dark terminals); `--invert` draws dark modules as blocks.
 
-## pdf@0.3.0
+## pdf@0.4.0
 
-Page count, splitting, merging and password protection (0.2.0 added `merge`, 0.3.0 `encrypt`), built on `lopdf` 0.48 (no default features: no threads, no system clock). Input at most 16 MiB; a document with more than 20,000 objects is `limit-exceeded`, and so is a compressed object or cross-reference stream that expands beyond 64 MiB while loading. Input without `%PDF-` in its first 1024 bytes is `unsupported-format`; a file that cannot be parsed, or has no pages, is `malformed-data`. Encrypted PDFs (even ones that open without a password) are `encrypted` for every operation: there is no decryption yet. Nothing is rendered and no PDF scripts run.
+Page count, splitting, merging, and adding and removing password protection (0.2.0 added `merge`, 0.3.0 `encrypt`, 0.4.0 `decrypt`), built on `lopdf` 0.48 (no default features: no threads, no system clock). Input at most 16 MiB; a document with more than 20,000 objects is `limit-exceeded`, and so is a compressed object or cross-reference stream that expands beyond 64 MiB while loading. Input without `%PDF-` in its first 1024 bytes is `unsupported-format`; a file that cannot be parsed, or has no pages, is `malformed-data`. Encrypted PDFs (even ones that open without a password) are `encrypted` for every operation except `decrypt`; decrypt them first. Nothing is rendered and no PDF scripts run.
 
 `page-count(input: list<u8>) -> result<u32, toolkit-error>`
 
@@ -252,6 +252,17 @@ CLI: `toolkit pdf merge FILE... [--pages N=RANGES]... -o OUT` (`N` = 1-based inp
 
 CLI: `toolkit pdf encrypt FILE -o OUT [--user-password PW] [--owner-password PW] [--cipher aes256|aes128] [--deny PERM,...]` (`PERM`: `print`, `print-high-quality`, `modify`, `copy`, `annotate`, `fill-forms`, `accessibility`, `assemble`). Passwords may instead come from `TOOLKIT_PDF_USER_PASSWORD` / `TOOLKIT_PDF_OWNER_PASSWORD` (preferable: options are visible in the process list). No password is exit 4; an existing `OUT` is exit 3 before anything is read; `-` reads stdin, `-o -` writes stdout.
 
+`decrypt(input: list<u8>, password: string) -> result<decrypted, toolkit-error>` (0.4.0)
+Returns `{bytes, method, openedWith, permissions}`: the whole document written without encryption, so the permission restrictions go too (as with `qpdf --decrypt`). `password` may be the user or the owner password; `""` opens files whose user password is empty. Standard security handler only: RC4 40-bit (V1), RC4 up to 128-bit (V2, V4 `/V2`), AES-128 (V4 `AESV2`), AES-256 (V5, R5 and R6); passwords are normalized like in readers (PDFDocEncoding up to R4, SASLprep from R5).
+
+`method` is a variant: `{tag: "aes256"}`, `{tag: "aes128"}` or `{tag: "rc4", val: bits}`. `openedWith` is `owner-password` (checked first; a file encrypted without an owner password treats the user password as owner password), `user-password`, or `no-password` (empty password, empty user password). `permissions` (same record as for `encrypt`) is what the file allowed user-password readers; none of it is enforced in `bytes`.
+
+The output keeps the catalog, info dictionary and file identifier; object and cross-reference streams of the input and a linearization dictionary are not carried over (lopdf writes a classic table or one fresh cross-reference stream). The PDF version is kept. Signatures do not survive.
+
+Errors: input that is not encrypted, or a wrong non-empty password, is `invalid-input` ("The password is incorrect"), even for a file that would open without one; `""` for a file that needs a password is `encrypted` ("The PDF needs a password to open"); a security handler lopdf cannot decrypt (e.g. certificates, `/Adobe.PubSec`) is `unsupported-operation`; output above 64 MiB is `limit-exceeded`. Nothing random is drawn: lopdf's revision 3/4 password check pads a computed value with filler bytes, so `decrypt` seeds the component's generator with a constant while it runs.
+
+CLI: `toolkit pdf decrypt FILE -o OUT [--password PW]` (or `TOOLKIT_PDF_PASSWORD`; no password = empty). Prints the method, which password opened the file and the restrictions removed to stderr. Wrong or missing password and unencrypted input are exit 4; an existing `OUT` is exit 3 before anything is read; `-` reads stdin, `-o -` writes stdout.
+
 ## CLI exit codes
 
 | Code | Meaning |
@@ -268,4 +279,4 @@ Results go to stdout; diagnostics and warnings (e.g. replacement counts) go to s
 
 ## Versioning
 
-text, inspect and image are at 0.2.0 (0.2.0 changed their error type: a breaking change, so they got a new version and deployment folder); markdown is at 0.2.0 (added `toc`); pdf is at 0.3.0 (0.2.0 added `merge`, 0.3.0 `encrypt`); the other modules (including base64, csv and qr) are at 0.1.0. Each module's version must agree in four places: `catalog.js`, the WIT `package` line, the crate's Cargo version and `VERSION` in `hosts/cli/src/modules/<module>.rs`. `pnpm run build` refuses to build when they differ (`scripts/versions.mjs`), and `tests/host.test.mjs` checks the same. An exported interface change requires coordinated WIT, host and guest updates, a new semver version and release path. Do not mutate a published immutable release.
+text, inspect and image are at 0.2.0 (0.2.0 changed their error type: a breaking change, so they got a new version and deployment folder); markdown is at 0.2.0 (added `toc`); pdf is at 0.4.0 (0.2.0 added `merge`, 0.3.0 `encrypt`, 0.4.0 `decrypt`); the other modules (including base64, csv and qr) are at 0.1.0. Each module's version must agree in four places: `catalog.js`, the WIT `package` line, the crate's Cargo version and `VERSION` in `hosts/cli/src/modules/<module>.rs`. `pnpm run build` refuses to build when they differ (`scripts/versions.mjs`), and `tests/host.test.mjs` checks the same. An exported interface change requires coordinated WIT, host and guest updates, a new semver version and release path. Do not mutate a published immutable release.

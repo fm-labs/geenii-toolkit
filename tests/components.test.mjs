@@ -340,6 +340,22 @@ test("pdf component: page count, split by ranges and every N, structured errors"
   assert.equal(guestError(() => p.encrypt(pdf, opts("aes256", { userPassword: "", ownerPassword: "" }), seed(1))).code, "invalid-input");
   assert.equal(guestError(() => p.encrypt(pdf, opts("aes256", { userPassword: "x".repeat(128) }), seed(1))).code, "invalid-input");
   assert.match(guestError(() => p.encrypt(pdf, opts("aes128", { userPassword: "✓" }), seed(1))).message, /Latin-1/);
+
+  // decrypt (0.4.0): either password, method and permissions reported, structured errors.
+  for (const [password, openedWith] of [["user", "user-password"], ["owner", "owner-password"]]) {
+    const d = p.decrypt(aes256, password);
+    assert.deepEqual({ method: d.method, openedWith: d.openedWith, permissions: d.permissions },
+      { method: { tag: "aes256" }, openedWith, permissions: { ...ALL, copy: false } });
+    assert.ok(d.bytes instanceof Uint8Array && !latin1(d.bytes).includes("/Encrypt"));
+    assert.equal(p.pageCount(d.bytes), 3);
+  }
+  assert.deepEqual(p.decrypt(p.encrypt(pdf, opts("aes128"), seed(4)), "user").method, { tag: "aes128" });
+  assert.equal(p.decrypt(open, "").openedWith, "no-password");
+  const wrong = guestError(() => p.decrypt(aes256, "wrong"));
+  assert.deepEqual([wrong.code, wrong.message], ["invalid-input", "The password is incorrect"]);
+  assert.equal(guestError(() => p.decrypt(aes256, "")).code, "encrypted");
+  assert.equal(guestError(() => p.decrypt(pdf, "")).code, "invalid-input");
+  assert.equal(guestError(() => p.decrypt(utf8("hello"), "")).code, "unsupported-format");
 });
 test("manifest lists every module's actual generated entries", async () => {
   const m = JSON.parse(await readFile(new URL("manifest.json", base), "utf8"));

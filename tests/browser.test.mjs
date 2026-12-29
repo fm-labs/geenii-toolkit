@@ -81,7 +81,7 @@ for (const browserName of BROWSERS) describe(browserName, () => {
   test("launcher links every microapp and loads no module", async () => {
     const s = await open("./");
     const links = await s.page.locator(".launcher a").evaluateAll(as => as.map(a => a.getAttribute("href")));
-    assert.deepEqual(links, ["text-analyze/", "text-normalize/", "image-convert/", "image-resize/", "text-diff/", "text-markdown/", "markdown-toc/", "text-regex/", "encoding-convert/", "hash-checksum/", "file-base64/", "pdf-split/", "pdf-merge/", "pdf-encrypt/", "csv-convert/", "qr-code/"]);
+    assert.deepEqual(links, ["text-analyze/", "text-normalize/", "image-convert/", "image-resize/", "text-diff/", "text-markdown/", "markdown-toc/", "text-regex/", "encoding-convert/", "hash-checksum/", "file-base64/", "pdf-split/", "pdf-merge/", "pdf-encrypt/", "pdf-decrypt/", "csv-convert/", "qr-code/"]);
     await s.page.waitForLoadState("networkidle");
     assert.deepEqual(s.moduleRequests(), []);
     await s.close();
@@ -502,6 +502,44 @@ for (const browserName of BROWSERS) describe(browserName, () => {
     await submit(page);
     await page.locator("#result .error").waitFor();
     assert.match(await errorText(page), /Latin-1/);
+    assertOnlyModule(s, "pdf");
+    await s.close();
+  });
+
+  test("pdf-decrypt: sample unlocked, wrong and missing password, file from pdf-encrypt", async () => {
+    const s = await open("pdf-decrypt/");
+    const { page } = s;
+    await page.waitForLoadState("networkidle");
+    assert.deepEqual(s.moduleRequests(), []);
+    // The sample is protected on the spot with the password "sample".
+    await page.locator("#sample").click();
+    await page.locator("#file-name", { hasText: "sample-protected.pdf" }).waitFor();
+    assert.equal(await page.locator("#password").inputValue(), "sample");
+    await page.locator("#password").fill("wrong");
+    await submit(page);
+    await page.locator("#result .error").waitFor();
+    assert.equal(await errorText(page), "The password is incorrect");
+    await page.locator("#password").fill("");
+    await submit(page);
+    await page.locator("#result .error").waitFor();
+    assert.match(await errorText(page), /needs a password/);
+    await page.locator("#password").fill("sample");
+    await submit(page);
+    const link = page.locator("#result a.download");
+    await link.waitFor();
+    const summary = await page.locator("#result").innerText();
+    assert.match(summary, /AES-256/);
+    assert.match(summary, /owner password/);
+    assert.match(summary, /Restrictions removed\s+copy/);
+    const [download] = await Promise.all([page.waitForEvent("download"), link.click()]);
+    assert.equal(download.suggestedFilename(), "sample-unlocked.pdf");
+    const plain = await readFile(await download.path(), "latin1");
+    assert.ok(plain.startsWith("%PDF-") && !plain.includes("/Encrypt") && plain.includes("(Confidential)"));
+    // An unencrypted file is refused.
+    await page.locator("#file-input").setInputFiles({ name: "plain.pdf", mimeType: "application/pdf", buffer: Buffer.from(plain, "latin1") });
+    await submit(page);
+    await page.locator("#result .error").waitFor();
+    assert.match(await errorText(page), /not encrypted/);
     assertOnlyModule(s, "pdf");
     await s.close();
   });

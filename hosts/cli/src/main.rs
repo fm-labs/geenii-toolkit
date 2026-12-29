@@ -79,7 +79,7 @@ enum Command {
         #[command(subcommand)]
         command: modules::qr::Cmd,
     },
-    /// PDF page count, splitting into page ranges, merging and password protection.
+    /// PDF page count, splitting into page ranges, merging, password protection and removal.
     Pdf {
         #[command(subcommand)]
         command: modules::pdf::Cmd,

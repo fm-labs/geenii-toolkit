@@ -1,4 +1,4 @@
-package toolkit:pdf@0.3.0;
+package toolkit:pdf@0.4.0;
 
 world pdf {
     export api: interface {
@@ -66,7 +66,33 @@ world pdf {
             permissions: permissions,
         }
 
-        /// Input at most 16 MiB and 20,000 objects; encrypted PDFs are `encrypted` errors.
+        /// How a decrypted document was protected (0.4.0).
+        variant method {
+            aes256,
+            aes128,
+            /// RC4 with this key length in bits (40 to 128).
+            rc4(u32),
+        }
+
+        /// Which password opened a decrypted document (0.4.0).
+        enum opened-with {
+            /// The user password is empty: anyone could open the file.
+            no-password,
+            user-password,
+            owner-password,
+        }
+
+        /// Result of `decrypt`: the unprotected document and what the protection was.
+        record decrypted {
+            bytes: list<u8>,
+            method: method,
+            opened-with: opened-with,
+            /// What the file allowed user-password readers to do (no longer enforced in `bytes`).
+            permissions: permissions,
+        }
+
+        /// Input at most 16 MiB and 20,000 objects; encrypted PDFs are `encrypted` errors
+        /// (except for `decrypt`).
         page-count: func(input: list<u8>) -> result<u32, toolkit-error>;
         /// One part per comma-separated item of `ranges`: "3" (one page), "2-5", "8-" (to the
         /// last page), "-4" (from page 1). Items may overlap. An empty string means one part
@@ -89,5 +115,13 @@ world pdf {
         /// the component has no other source of randomness. Passwords: AES-256 at most 127
         /// UTF-8 bytes, AES-128 at most 32 characters; bad passwords are `invalid-input`.
         encrypt: func(input: list<u8>, options: encrypt-options, entropy: list<u8>) -> result<list<u8>, toolkit-error>;
+        /// The whole document without encryption or permission restrictions (0.4.0), opened
+        /// with the user or the owner `password` ("" for files with an empty user password).
+        /// Standard security handler only (RC4 40/128-bit, AES-128, AES-256). Input limits as
+        /// for `page-count`; output at most 64 MiB. Errors: input that is not encrypted or a
+        /// wrong password is `invalid-input` (even if the file opens without one); an empty
+        /// password for a protected file is `encrypted`; other security handlers (certificates)
+        /// are `unsupported-operation`.
+        decrypt: func(input: list<u8>, password: string) -> result<decrypted, toolkit-error>;
     }
 }
