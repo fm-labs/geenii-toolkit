@@ -15,7 +15,9 @@
     "test:cli": "node --test tests/cli.test.mjs",
     "check:js": "node scripts/check-js.mjs",
     "test:browser": "node --test tests/browser.test.mjs",
-    "metrics": "node scripts/metrics.mjs"
+    "metrics": "node scripts/metrics.mjs",
+    "mcp:stage": "node scripts/stage-mcp.mjs",
+    "test:mcp": "node scripts/stage-mcp.mjs && pnpm --dir hosts/mcp run test"
   },
   "devDependencies": {
     "@bytecodealliance/jco": "1.44.0",

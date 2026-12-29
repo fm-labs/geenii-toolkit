@@ -32,6 +32,9 @@ jobs:
       - run: pnpm run test:wasm
       - run: cargo build --release -p toolkit-cli
       - run: pnpm run test:cli
+      # MCP proof of concept: stage npm tarballs, install them in a fresh directory, drive over stdio.
+      - run: pnpm --dir hosts/mcp install --frozen-lockfile
+      - run: pnpm run test:mcp
       # Browser versions are pinned by the playwright package version.
       - run: pnpm exec playwright install --with-deps chromium firefox
       - run: pnpm run test:browser

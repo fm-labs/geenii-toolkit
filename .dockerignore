@@ -6,6 +6,8 @@
 target
 dist
 node_modules
+# MCP host (npm package, not part of the web image)
+hosts/mcp
 out
 *.tmp
 docs

@@ -3,5 +3,7 @@
 /dist/
 /node_modules/
 /out/
+/hosts/mcp/node_modules/
+/hosts/mcp/dist/
 *.tmp
 .DS_Store

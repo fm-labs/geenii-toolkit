@@ -155,6 +155,7 @@ crates/
                    one crate per module: Rust algorithms + wit/world.wit
 hosts/
   cli/src/         main.rs (Clap), host.rs (exit codes, I/O, loading), modules/<module>.rs
+  mcp/             MCP server proof of concept (TypeScript, own pnpm lockfile; see MCP.md)
 apps/
   index.html       launcher linking the microapps
   sdk/             reusable worker SDK: sdk.js, catalog.js (versions, operations, argument specs),
@@ -169,6 +170,7 @@ scripts/
   serve.mjs        pnpm dev: local static server
   static-server.mjs  static server (MIME types + production security headers), used by serve.mjs and browser tests
   metrics.mjs      baseline size/timing/memory report (dist/metrics.json)
+  stage-mcp.mjs    npm tarballs for the MCP host and its modules (dist/npm)
   check-js.mjs     syntax checks
 docker/
   nginx.conf       static server config for the Docker image

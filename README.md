@@ -106,3 +106,4 @@ Run `toolkit --help` for all commands and options.
 | [Development guide](docs/DEVELOPMENT.md) | Building, testing, the architecture and using the SDK in your own app |
 | [Adding a module](docs/EXTENDING.md) | Developers extending the toolkit |
 | [Validation status](docs/VALIDATION.md) | What has been tested |
+| [MCP server (proof of concept)](docs/MCP.md) | Using the modules from coding agents over the Model Context Protocol |

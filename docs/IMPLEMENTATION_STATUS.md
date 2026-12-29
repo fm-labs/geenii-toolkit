@@ -4,6 +4,48 @@ Running work log for the expansion roadmap in `expansion-plan.md`. Newest milest
 
 ---
 
+## MCP proof of concept (2026-12-29)
+
+Goal: check that the MCP design in `mcp-implementation-plan.md` works before adding more tools. Covers MCP-0 (real stdio server, real WASM call, handshake/list/call from a real client), plus the riskiest parts of MCP-1 (worker runtime, lazy loading, timeouts and cancellation, root-confined file reads) and MCP-2 (install from npm tarballs and run via `npx`, outside the checkout). Details and usage: `docs/MCP.md`.
+
+- **Code.** `hosts/mcp/` (TypeScript: `index.ts`, `config.ts`, `catalog.ts`, `server.ts`, `runtime.ts`, `worker.ts`, `filesystem.ts`, `errors.ts`, `log.ts`) with its own `package.json` and pnpm lockfile, so the root lockfile, Docker build (`.dockerignore` excludes `hosts/mcp`) and web image are unchanged. `scripts/stage-mcp.mjs` packs the Jco output of text, markdown and hash as `@fm-labs/geenii-toolkit-<module>` tarballs plus the host (`dist/npm/`). Root scripts `mcp:stage`, `test:mcp`; CI runs them after the CLI tests.
+- **Pinned.** `@modelcontextprotocol/server` 2.6.0, `@modelcontextprotocol/client` 2.6.0 (tests), zod 4.6.7, typescript 7.1.2, `@types/node` 22.20.8. The SDK requires Node ≥ 20; the host declares ≥ 22.
+- **Tools.** `text_analyze`, `markdown_toc`, `file_hash` (only with `--root`), with zod input/output schemas and read-only annotations.
+- **Findings.**
+  - The plan's SDK assumptions hold: `McpServer`, `registerTool` with zod object schemas, and `serveStdio(factory)` exist as described.
+  - The v2 SDK serves **two protocol eras**: 2025 `initialize`, and 2026-07-28 with version negotiation. The plan does not mention this. Both are tested.
+  - Handlers get the cancellation signal as `ctx.mcpReq.signal`.
+  - Schema failures become `isError` results ("Input validation error: …"), not protocol errors.
+  - Jco output runs unchanged in Node worker threads: it reads the `.wasm` beside the JS with `fs`, so no fetch is needed.
+  - npm resolves the host's pinned module dependencies from tarballs installed alongside it. npx prints its `npm notice` lines on stderr only, so stdout stays clean.
+  - WIT `option` values arrive as `undefined` and must become `null` for JSON (`markdown_toc` `parent`). `list<u8>` digests must not be returned raw; the hex string is used instead.
+- **Plan deviations.** Module versions are text@0.2.0, markdown@0.2.0 and hash@0.1.0, where the plan's examples still say 0.1.0. Package names keep the plan's placeholder scope. Modules are resolved only through installed packages: there is no option to load modules from a directory.
+- **Tests** (`pnpm run test:mcp`, 6 tests, all pass). The tests install the tarballs in a fresh temporary directory and use the installed bin with the official client. They check:
+  - flags, and stdout purity on a raw 2025 handshake;
+  - both protocol eras;
+  - `text_analyze` gives the same result as the direct Jco call;
+  - lazy loading, seen in the per-module worker start log;
+  - guest, host and schema errors;
+  - path policy: traversal, absolute paths, a symlink escape, a sibling-prefix path, special files, the size cap, and no leak of absolute paths;
+  - responsiveness while 48 MiB is hashed;
+  - cancellation and timeout, each followed by a worker restart and recovery;
+  - process exit on close.
+
+  A deliberately broken cancel path (abort listener removed) made the suite fail, as intended. Root suites still pass: test:host 9, test:wasm 10, test:cli 12; check:js OK.
+- **Measured** (macOS arm64, Node 26.15.1):
+  - tarballs: text 122 KB, markdown 148 KB, hash 43 KB, host 8 KB;
+  - installed: 22 MB, mostly the SDK (8.5 MB) and zod (8.1 MB);
+  - connect ≈ 70 ms; `tools/list` ≈ 3 ms;
+  - a module's first call: ≈ 19 ms (text), ≈ 10 ms (markdown);
+  - warm `text_analyze` ≈ 0.3 ms.
+- **Open.**
+  - Remaining tools and modules.
+  - Write tools (`--allow-write`, no-clobber output).
+  - Idle worker eviction, and a cap on bytes in flight across modules.
+  - MCP Inspector and a third-party agent run.
+  - Publishing: scope, the `private` flag, provenance.
+  - The plan's 0.1.0 module versions need updating.
+
 ## After M1 — markdown@0.2.0: table of contents (`markdown-toc`) (2026-12-29)
 
 New operation `markdown.toc(input, {minLevel, maxLevel})` and a new microapp `apps/markdown-toc/` ("Table of contents" on the start page). Adding an export changes the WIT world, so markdown moved to **0.2.0** (`modules/markdown/0.2.0/`); `text-markdown/` uses the same module and now shows `markdown@0.2.0`.

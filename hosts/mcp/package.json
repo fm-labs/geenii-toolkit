@@ -1,0 +1,30 @@
+{
+  "name": "@fm-labs/geenii-toolkit-mcp",
+  "version": "0.1.0",
+  "description": "Local MCP server (stdio) for the geenii-toolkit WebAssembly modules. Proof of concept.",
+  "type": "module",
+  "license": "UNLICENSED",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "geenii-toolkit-mcp": "./dist/index.js"
+  },
+  "files": [
+    "dist/"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "node --test tests/"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.6.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.6.0",
+    "@types/node": "22.20.8",
+    "typescript": "7.1.2"
+  }
+}
