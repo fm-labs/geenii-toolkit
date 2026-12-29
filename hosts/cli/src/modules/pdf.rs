@@ -1,9 +1,9 @@
 use super::prelude::*;
 use crate::host::fail;
 use std::collections::HashSet;
-use toolkit_common::PDF_MAX_INPUT;
+use toolkit_common::{PDF_MAX_INPUT, PDF_MAX_MERGE_FILES, PDF_MAX_MERGE_INPUT};
 
-pub const VERSION: &str = "0.1.0";
+pub const VERSION: &str = "0.2.0";
 mod bind {
     wasmtime::component::bindgen!({ path: "../../crates/pdf/wit", world: "pdf" });
 }
@@ -31,6 +31,21 @@ pub enum Cmd {
         /// File name prefix (default: the input file name without ".pdf", or "page" for stdin).
         #[arg(long)]
         prefix: Option<String>,
+    },
+    /// Merge PDFs into one, in the order given.
+    ///
+    /// Takes every page of each input unless --pages selects some. Bookmarks, named
+    /// destinations and form dictionaries are not copied.
+    Merge {
+        /// Input PDFs in order ("-" reads stdin, at most once).
+        #[arg(required = true)]
+        inputs: Vec<PathBuf>,
+        /// Pages to take from input N (1-based), e.g. "2=1-3,5" or "1=4,1-3"; repeatable.
+        #[arg(short, long, value_name = "N=RANGES")]
+        pages: Vec<String>,
+        /// Output file (never overwritten; "-" writes stdout).
+        #[arg(short, long)]
+        output: PathBuf,
     },
 }
 
@@ -104,6 +119,75 @@ pub fn run(root: &Path, cmd: Cmd) -> Result<Exit> {
                 print_text(&format!("{}\n", path.display()))?;
             }
         }
+        Cmd::Merge {
+            inputs,
+            pages,
+            output,
+        } => {
+            if inputs.len() > PDF_MAX_MERGE_FILES {
+                return Err(fail(
+                    Exit::Rejected,
+                    format!(
+                        "{} files to merge; maximum is {PDF_MAX_MERGE_FILES}",
+                        inputs.len()
+                    ),
+                ));
+            }
+            if inputs.iter().filter(|p| *p == Path::new("-")).count() > 1 {
+                return Err(fail(Exit::Rejected, "stdin (\"-\") can be read only once"));
+            }
+            let selections = merge_pages(&pages, inputs.len())?;
+            if output != Path::new("-") && output.exists() {
+                return Err(fail(
+                    Exit::Io,
+                    format!("{} already exists (will not overwrite)", output.display()),
+                ));
+            }
+            let mut docs = Vec::with_capacity(inputs.len());
+            let mut total = 0usize;
+            for (path, pages) in inputs.iter().zip(selections) {
+                let bytes = read_input(path, PDF_MAX_INPUT)?;
+                total += bytes.len();
+                if total > PDF_MAX_MERGE_INPUT {
+                    return Err(fail(
+                        Exit::Rejected,
+                        format!("The files to merge total more than {PDF_MAX_MERGE_INPUT} bytes"),
+                    ));
+                }
+                docs.push(api::MergeInput { bytes, pages });
+            }
+            let merged = api
+                .call_merge(&mut s, &docs)
+                .map_err(trap)?
+                .map_err(|e| crate::guest_err!(api, e))?;
+            write_output(&output, &merged)?;
+        }
     }
     Ok(Exit::Ok)
+}
+
+/// Turns the `--pages N=RANGES` options into one range string per input ("" = every page).
+fn merge_pages(options: &[String], inputs: usize) -> Result<Vec<String>> {
+    let mut pages = vec![None; inputs];
+    for option in options {
+        let parsed = option.split_once('=').and_then(|(n, ranges)| {
+            let n: usize = n.trim().parse().ok()?;
+            (1..=inputs).contains(&n).then(|| (n, ranges.to_string()))
+        });
+        let Some((n, ranges)) = parsed else {
+            return Err(fail(
+                Exit::Rejected,
+                format!(
+                    "--pages {option:?}: expected N=RANGES with N from 1 to {inputs} (the input's position)"
+                ),
+            ));
+        };
+        if pages[n - 1].replace(ranges).is_some() {
+            return Err(fail(
+                Exit::Rejected,
+                format!("--pages is given twice for input {n}"),
+            ));
+        }
+    }
+    Ok(pages.into_iter().map(Option::unwrap_or_default).collect())
 }

@@ -4,6 +4,16 @@ Running work log for the expansion roadmap in `expansion-plan.md`. Newest milest
 
 ---
 
+## pdf@0.2.0: `pdf-merge` tool (2026-12-29)
+
+New `merge` operation in `crates/pdf` (module bumped to 0.2.0, new release folder `pdf/0.2.0`), CLI `toolkit pdf merge` and microapp `apps/pdf-merge/` ("Merge PDFs" on the start page). Second and last item of the PDF TODO list.
+
+- **Contract.** `merge(list<{bytes, pages}>) -> list<u8>`; `pages` reuses `split`'s range parser (empty = all pages; order and repeats honoured). New limits in `toolkit-common`: `PDF_MAX_MERGE_FILES` 100, `PDF_MAX_MERGE_INPUT` 64 MiB together, `PDF_MAX_MERGE_PAGES` 10,000, `PDF_MAX_MERGE_OBJECTS` 100,000; output at most `PDF_MAX_OUTPUT`. Errors from one input are prefixed `File N: `. Catalog `maxBytes` for pdf raised from 16 to 64 MiB (the whole merge call); `pdf-split` now checks the 16 MiB single-file limit itself before calling.
+- **Decisions.** Inputs are loaded one at a time; each selected page is copied as a new page dictionary (so repeats work) with inherited `Resources`/`MediaBox`/`CropBox`/`Rotate` resolved onto it, under one flat page tree. Objects reachable from those pages are copied with new numbers; the source page tree, catalog and unselected pages are barriers (references become null), and references to selected pages map to their first copy. Catalog-level structures (outlines, names, AcroForm, structure tree) are not merged: combining them across documents needs name/field de-duplication that is out of scope. Version = highest input version; document info = first input's direct values.
+- **CLI.** `--pages N=RANGES` (repeatable) instead of a per-file suffix syntax, so file names never need escaping. Output must not exist (checked before reading inputs).
+- **Verified.** `cargo fmt`; `cargo clippy --workspace --all-targets -- -D warnings`; wasm32 clippy for `toolkit-pdf`; `cargo test -p toolkit-pdf` (11 tests; 4 new: order across flat and nested inputs with inherited resources and links remapped, selected/reordered/repeated pages with links to dropped pages nulled, highest version, errors naming the file and limits); `pnpm run build pdf` (component 977 KB, still no imports); `test:host` (9), `test:wasm` (12), `test:cli` (15), `test:browser` (14 per browser, Chromium and Firefox). A merge of `examples/sample.pdf` (pages 3,1 + all) opens in macOS PDFKit with 5 pages in the right order and the title intact.
+- **Not covered.** No metrics workload for merge yet; no MCP tool for pdf.
+
 ## pdf@0.1.0: `pdf-split` tool (2026-12-29)
 
 New module `crates/pdf` (`toolkit:pdf@0.1.0`), CLI `toolkit pdf page-count|split` and microapp `apps/pdf-split/` ("Split PDF" on the start page). First item of the PDF TODO list; `pdf-merge` (next item) should go into the same module as a new operation (version 0.2.0).

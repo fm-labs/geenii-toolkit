@@ -179,9 +179,9 @@ Returns `{mediaType, base64, bytes}`. Follows the WHATWG fetch rules: the scheme
 
 CLI: `toolkit base64 encode FILE [--url-safe] [--no-padding] [--wrap N]`, `decode FILE [--alphabet any|standard|url-safe] [--padding optional|required|forbidden] [--strict-whitespace]`, `data-url FILE [--media-type TYPE]`, `parse-data-url FILE [--json]`; all take `-o OUT` (default stdout, never overwrites). Decoded bytes are written raw.
 
-## pdf@0.1.0
+## pdf@0.2.0
 
-Page count and splitting, built on `lopdf` 0.48 (no default features: no threads, no system clock). Input at most 16 MiB; a document with more than 20,000 objects is `limit-exceeded`, and so is a compressed object or cross-reference stream that expands beyond 64 MiB while loading. Input without `%PDF-` in its first 1024 bytes is `unsupported-format`; a file that cannot be parsed, or has no pages, is `malformed-data`. Encrypted PDFs (even ones that open without a password) are `encrypted`: there is no password support. Nothing is rendered and no PDF scripts run.
+Page count, splitting and merging (0.2.0 added `merge`), built on `lopdf` 0.48 (no default features: no threads, no system clock). Input at most 16 MiB; a document with more than 20,000 objects is `limit-exceeded`, and so is a compressed object or cross-reference stream that expands beyond 64 MiB while loading. Input without `%PDF-` in its first 1024 bytes is `unsupported-format`; a file that cannot be parsed, or has no pages, is `malformed-data`. Encrypted PDFs (even ones that open without a password) are `encrypted`: there is no password support. Nothing is rendered and no PDF scripts run.
 
 `page-count(input: list<u8>) -> result<u32, toolkit-error>`
 
@@ -194,6 +194,13 @@ Consecutive parts of `pages-per-part` pages (the last may be shorter); 0 is `inv
 Each part is a new PDF with the input's version, catalog and document info, and only the objects its pages reach (content, fonts, images; inherited page-tree attributes such as `MediaBox` and `Resources` keep working). Bookmarks (`/Outlines`) and the tagged-PDF structure tree (`/StructTreeRoot`, `/MarkInfo`) describe the whole document and are not copied. References to pages outside the part (link destinations, form-field widgets) are left dangling, which PDF readers treat as null. All parts together may be at most 64 MiB (`limit-exceeded`). Splitting a signed PDF does not keep a valid signature.
 
 CLI: `toolkit pdf page-count FILE` prints the number. `toolkit pdf split FILE [--pages RANGES | --every N] [-d DIR] [--prefix NAME]` writes `NAME-FIRST.pdf` or `NAME-FIRST-LAST.pdf` into `DIR` (default `.`; `NAME` defaults to the input file name without extension, or `page` for stdin) and prints each path. It checks every destination before writing: an existing file is exit 3, two parts with the same name (a repeated range) is exit 4.
+
+`merge(inputs: list<merge-input>) -> result<list<u8>, toolkit-error>` (0.2.0)
+`merge-input` is `{bytes, pages}`; `pages` uses the `split` range syntax and selects pages in the order listed (`"4, 1-3"` reorders; pages may repeat); an empty string takes every page. Returns one new PDF with the selected pages of every input, in input order. 1 to 100 inputs (none is `invalid-input`, more is `limit-exceeded`), each held to the single-document limits above and at most 64 MiB together; the result may have at most 10,000 pages, 100,000 objects and 64 MiB (`limit-exceeded`). Every error caused by one input has its message prefixed with `File N: ` (1-based); a range error's `offset` is the UTF-8 byte offset within that input's `pages`. The catalog `maxBytes` of the module is 64 MiB because of merging; one PDF is still at most 16 MiB.
+
+The merged document has one flat page tree; each page gets its inherited attributes (`Resources`, `MediaBox`, `CropBox`, `Rotate`) copied onto itself. It holds only the objects the selected pages reach, renumbered per input, so identical fonts or images from two inputs are stored twice, while pages of one input share theirs. The PDF version is the highest of the inputs; document info (direct values only) comes from the first input. Catalog-level data is not merged: bookmarks, named destinations, page labels, `/AcroForm` (form fields keep their appearance but are not interactive), the structure tree and document JavaScript. Links to pages that are not included become null; links to included pages point to the first copy of that page. A page listed twice shares its annotations.
+
+CLI: `toolkit pdf merge FILE... [--pages N=RANGES]... -o OUT` (`N` = 1-based input position; each input at most once; `-` reads stdin, at most once; `-o -` writes stdout). An existing `OUT` is exit 3 before anything is read; a bad `--pages` option is exit 4.
 
 ## CLI exit codes
 
@@ -211,4 +218,4 @@ Results go to stdout; diagnostics and warnings (e.g. replacement counts) go to s
 
 ## Versioning
 
-text, inspect and image are at 0.2.0 (0.2.0 changed their error type: a breaking change, so they got a new version and deployment folder); markdown is at 0.2.0 (added `toc`); the other modules (including base64 and the new pdf) are at 0.1.0. Each module's version must agree in four places: `catalog.js`, the WIT `package` line, the crate's Cargo version and `VERSION` in `hosts/cli/src/modules/<module>.rs`. `pnpm run build` refuses to build when they differ (`scripts/versions.mjs`), and `tests/host.test.mjs` checks the same. An exported interface change requires coordinated WIT, host and guest updates, a new semver version and release path. Do not mutate a published immutable release.
+text, inspect and image are at 0.2.0 (0.2.0 changed their error type: a breaking change, so they got a new version and deployment folder); markdown is at 0.2.0 (added `toc`); pdf is at 0.2.0 (added `merge`); the other modules (including base64) are at 0.1.0. Each module's version must agree in four places: `catalog.js`, the WIT `package` line, the crate's Cargo version and `VERSION` in `hosts/cli/src/modules/<module>.rs`. `pnpm run build` refuses to build when they differ (`scripts/versions.mjs`), and `tests/host.test.mjs` checks the same. An exported interface change requires coordinated WIT, host and guest updates, a new semver version and release path. Do not mutate a published immutable release.

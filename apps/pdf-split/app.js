@@ -42,6 +42,8 @@ tool.onSubmit(async () => {
   revoke();
   const name = picker.name;
   const bytes = await picker.bytes(), size = bytes.byteLength;
+  // The module accepts 64 MiB per call (for merging); one PDF is at most 16 MiB.
+  if (size > 16 * 1024 ** 2) throw new Error("File exceeds " + formatBytes(16 * 1024 ** 2));
   let parts;
   if (mode() === "every") {
     const n = Number($("every").value);

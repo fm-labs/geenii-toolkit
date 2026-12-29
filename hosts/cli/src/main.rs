@@ -69,7 +69,7 @@ enum Command {
         #[command(subcommand)]
         command: modules::base64::Cmd,
     },
-    /// PDF page count and splitting into page ranges.
+    /// PDF page count, splitting into page ranges and merging.
     Pdf {
         #[command(subcommand)]
         command: modules::pdf::Cmd,

@@ -35,6 +35,14 @@ pub const PDF_MAX_OBJECTS: usize = 20_000;
 pub const PDF_MAX_STREAM: usize = 64 * 1024 * 1024;
 /// Output documents produced by one split.
 pub const PDF_MAX_PARTS: usize = 1_000;
+/// Documents merged by one call.
+pub const PDF_MAX_MERGE_FILES: usize = 100;
+/// All documents merged by one call, together (each one is also at most `PDF_MAX_INPUT`).
+pub const PDF_MAX_MERGE_INPUT: usize = 64 * 1024 * 1024;
+/// Pages in a merged document.
+pub const PDF_MAX_MERGE_PAGES: usize = 10_000;
+/// Objects in a merged document.
+pub const PDF_MAX_MERGE_OBJECTS: usize = 100_000;
 /// Old + new text together.
 pub const DIFF_MAX_BYTES: usize = 4 * 1024 * 1024;
 /// Tokens (lines or words) per side.

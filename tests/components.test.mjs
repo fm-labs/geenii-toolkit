@@ -231,6 +231,16 @@ test("pdf component: page count, split by ranges and every N, structured errors"
   assert.equal(guestError(() => p.pageCount(utf8("hello"))).code, "unsupported-format");
   assert.equal(guestError(() => p.pageCount(utf8("%PDF-1.4\nnothing"))).code, "malformed-data");
   assert.equal(guestError(() => p.pageCount(new Uint8Array(16 * 1024 * 1024 + 1))).code, "limit-exceeded");
+
+  // merge (0.2.0): all pages, selected/reordered/repeated pages, errors naming the file.
+  const merged = p.merge([{ bytes: pdf, pages: "" }, { bytes: pdf, pages: "3, 1-2, 2" }]);
+  assert.equal(latin1(merged.subarray(0, 5)), "%PDF-");
+  assert.equal(p.pageCount(merged), 7);
+  assert.deepEqual(p.split(merged, "").map(x => labels(x.bytes)), [[1], [2], [3], [3], [1], [2], [2]]);
+  assert.deepEqual(guestError(() => p.merge([{ bytes: pdf, pages: "" }, { bytes: pdf, pages: "1, 5" }])),
+    { code: "invalid-input", message: "File 2: Page 5 does not exist; the document has 3 pages", offset: 3 });
+  assert.equal(guestError(() => p.merge([])).code, "invalid-input");
+  assert.equal(guestError(() => p.merge([{ bytes: pdf, pages: "" }, { bytes: utf8("hello"), pages: "" }])).code, "unsupported-format");
 });
 test("manifest lists every module's actual generated entries", async () => {
   const m = JSON.parse(await readFile(new URL("manifest.json", base), "utf8"));

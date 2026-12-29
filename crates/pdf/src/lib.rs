@@ -1,16 +1,22 @@
-//! PDF page operations: count pages and split a document into page ranges.
+//! PDF page operations: count pages, split a document into page ranges, and merge documents.
 //!
 //! Each output part is a new, self-contained PDF holding only the objects its pages reach
 //! (content, fonts, images, inherited page-tree attributes). Bookmarks (outlines) and the
 //! tagged-PDF structure tree are not copied, because they describe the whole document; links
 //! and other references to pages that are not in a part become null. Encrypted documents are
 //! refused (no password support). Nothing is rendered and no PDF scripts are run.
-use std::collections::{BTreeMap, HashSet};
+//!
+//! A merged document is a new PDF with one flat page tree holding the selected pages of every
+//! input in order, each page carrying its inherited attributes itself. Like a part, it holds
+//! only what those pages reach: catalog-level data of the inputs (bookmarks, named
+//! destinations, interactive-form dictionaries, structure trees) is not merged.
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use lopdf::{Dictionary, Document, LoadOptions, Object, ObjectId};
 use toolkit_common::{
-    check_input, ErrorCode, ToolkitError, PDF_MAX_INPUT, PDF_MAX_OBJECTS, PDF_MAX_OUTPUT,
-    PDF_MAX_PARTS, PDF_MAX_STREAM,
+    check_input, ErrorCode, ToolkitError, PDF_MAX_INPUT, PDF_MAX_MERGE_FILES, PDF_MAX_MERGE_INPUT,
+    PDF_MAX_MERGE_OBJECTS, PDF_MAX_MERGE_PAGES, PDF_MAX_OBJECTS, PDF_MAX_OUTPUT, PDF_MAX_PARTS,
+    PDF_MAX_STREAM,
 };
 
 /// One output document: pages `first_page..=last_page` (1-based, inclusive) of the input.
@@ -342,10 +348,277 @@ fn is_pages_node(dict: &Dictionary) -> bool {
     }
 }
 
+/// One document to merge: its bytes and which pages to take, in `parse_ranges` syntax (an
+/// empty string takes every page in order). Pages may repeat.
+#[derive(Clone, Copy, Debug)]
+pub struct MergeInput<'a> {
+    pub bytes: &'a [u8],
+    pub pages: &'a str,
+}
+
+/// Page attributes a page may inherit from its ancestors in the page tree (ISO 32000-1,
+/// Table 30). They are copied onto each merged page, whose new parent has none.
+const INHERITED_KEYS: [&[u8]; 4] = [b"Resources", b"MediaBox", b"CropBox", b"Rotate"];
+
+/// Merges the selected pages of every input, in order, into one new PDF. The output has the
+/// highest PDF version of the inputs and the first input's document info.
+pub fn merge(inputs: &[MergeInput]) -> Result<Vec<u8>, ToolkitError> {
+    if inputs.is_empty() {
+        return Err(ToolkitError::invalid("Add at least one PDF to merge"));
+    }
+    if inputs.len() > PDF_MAX_MERGE_FILES {
+        return Err(ToolkitError::limit(format!(
+            "{} files to merge; maximum is {PDF_MAX_MERGE_FILES}",
+            inputs.len()
+        )));
+    }
+    let total = inputs
+        .iter()
+        .fold(0usize, |sum, i| sum.saturating_add(i.bytes.len()));
+    if total > PDF_MAX_MERGE_INPUT {
+        return Err(ToolkitError::limit(format!(
+            "The files to merge total {total} bytes; maximum is {PDF_MAX_MERGE_INPUT} bytes"
+        )));
+    }
+
+    let mut out = Document::with_version("1.4");
+    let pages_root = out.new_object_id();
+    let mut kids: Vec<Object> = Vec::new();
+    let mut info: Option<Dictionary> = None;
+    for (index, input) in inputs.iter().enumerate() {
+        let in_file = |e: ToolkitError| ToolkitError {
+            message: format!("File {}: {}", index + 1, e.message),
+            ..e
+        };
+        // Load one input at a time, so at most one parsed document is held besides the output.
+        let doc = load(input.bytes).map_err(in_file)?;
+        let all = pages(&doc).map_err(in_file)?;
+        let ranges = parse_ranges(input.pages, all.len() as u32).map_err(in_file)?;
+        let selected: Vec<ObjectId> = ranges
+            .iter()
+            .flat_map(|&(first, last)| all[first as usize - 1..last as usize].iter().copied())
+            .collect();
+        if kids.len() + selected.len() > PDF_MAX_MERGE_PAGES {
+            return Err(ToolkitError::limit(format!(
+                "The merged document would have more than {PDF_MAX_MERGE_PAGES} pages"
+            )));
+        }
+        if doc.version > out.version {
+            out.version = doc.version.clone();
+        }
+        if index == 0 {
+            info = document_info(&doc);
+        }
+        let new_ids = append_pages(&mut out, &doc, &all, &selected, pages_root).map_err(in_file)?;
+        kids.extend(new_ids.into_iter().map(Object::Reference));
+    }
+
+    let count = kids.len() as i64;
+    out.objects.insert(
+        pages_root,
+        Object::Dictionary(Dictionary::from_iter([
+            ("Type", Object::Name(b"Pages".to_vec())),
+            ("Kids", Object::Array(kids)),
+            ("Count", Object::Integer(count)),
+        ])),
+    );
+    let catalog = out.add_object(Dictionary::from_iter([
+        ("Type", Object::Name(b"Catalog".to_vec())),
+        ("Pages", Object::Reference(pages_root)),
+    ]));
+    out.trailer.set("Root", catalog);
+    if let Some(info) = info {
+        let info = out.add_object(info);
+        out.trailer.set("Info", info);
+    }
+    let mut bytes = Vec::new();
+    out.save_to(&mut bytes)
+        .map_err(|e| ToolkitError::internal(format!("Cannot write the PDF: {e}")))?;
+    if bytes.len() > PDF_MAX_OUTPUT {
+        return Err(ToolkitError::limit(format!(
+            "The merged PDF would be larger than {PDF_MAX_OUTPUT} bytes"
+        )));
+    }
+    Ok(bytes)
+}
+
+/// The document info dictionary, with only its direct values (strings and dates).
+fn document_info(doc: &Document) -> Option<Dictionary> {
+    let info = match doc.trailer.get(b"Info").ok()? {
+        Object::Reference(id) => doc.get_dictionary(*id).ok()?,
+        Object::Dictionary(dict) => dict,
+        _ => return None,
+    };
+    let direct: Dictionary = info
+        .iter()
+        .filter(|(_, v)| !matches!(v, Object::Reference(_)))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    (!direct.is_empty()).then_some(direct)
+}
+
+/// Copies the pages `selected` (in order, possibly repeated) of `doc` into `out` as children of
+/// `parent`, together with every object they reach, under new object numbers. Returns the new
+/// page ids.
+///
+/// The page tree, the catalog and pages that are not selected are barriers: references to them
+/// become null. References to a selected page point to its first copy.
+fn append_pages(
+    out: &mut Document,
+    doc: &Document,
+    all: &[ObjectId],
+    selected: &[ObjectId],
+    parent: ObjectId,
+) -> Result<Vec<ObjectId>, ToolkitError> {
+    let mut barriers: HashSet<ObjectId> = all.iter().copied().collect();
+    barriers.extend(doc.objects.iter().filter_map(|(id, o)| match o {
+        Object::Dictionary(d) if is_pages_node(d) && !d.has(b"Contents") => Some(*id),
+        _ => None,
+    }));
+    if let Ok(root) = doc.trailer.get(b"Root").and_then(Object::as_reference) {
+        barriers.insert(root);
+    }
+    let new_pages: Vec<ObjectId> = selected.iter().map(|_| out.new_object_id()).collect();
+    let mut ids = Renumber {
+        doc,
+        barriers,
+        map: HashMap::new(),
+        queue: Vec::new(),
+        next: out.max_id + 1,
+    };
+    for (&src, &dst) in selected.iter().zip(&new_pages) {
+        ids.map.entry(src).or_insert(dst);
+    }
+    for (&src, &dst) in selected.iter().zip(&new_pages) {
+        let mut page = doc
+            .get_dictionary(src)
+            .map_err(|_| ToolkitError::malformed("A page is not a dictionary"))?
+            .clone();
+        for (key, value) in inherited(doc, &page)? {
+            page.set(key, value);
+        }
+        page.remove(b"Parent");
+        let mut page = Object::Dictionary(page);
+        ids.rewrite(&mut page, out.objects.len())?;
+        if let Object::Dictionary(dict) = &mut page {
+            // Set after rewriting: `parent` is already an output id.
+            dict.set("Parent", parent);
+        }
+        out.objects.insert(dst, page);
+    }
+    while let Some((src, dst)) = ids.queue.pop() {
+        let mut object = doc.objects[&src].clone();
+        ids.rewrite(&mut object, out.objects.len())?;
+        out.objects.insert(dst, object);
+    }
+    out.max_id = ids.next - 1;
+    Ok(new_pages)
+}
+
+/// Inheritable attributes (`INHERITED_KEYS`) that `page` lacks, from its nearest ancestor.
+fn inherited(
+    doc: &Document,
+    page: &Dictionary,
+) -> Result<Vec<(&'static [u8], Object)>, ToolkitError> {
+    let mut missing: Vec<&'static [u8]> = INHERITED_KEYS
+        .iter()
+        .copied()
+        .filter(|k| !page.has(k))
+        .collect();
+    let mut found = Vec::new();
+    let mut seen = HashSet::new();
+    let mut node = page.get(b"Parent").and_then(Object::as_reference).ok();
+    while let Some(id) = node {
+        if missing.is_empty() || !seen.insert(id) || seen.len() > MAX_TREE_DEPTH {
+            break;
+        }
+        let Ok(dict) = doc.get_dictionary(id) else {
+            break;
+        };
+        missing.retain(|key| match dict.get(key) {
+            Ok(value) => {
+                found.push((*key, value.clone()));
+                false
+            }
+            Err(_) => true,
+        });
+        node = dict.get(b"Parent").and_then(Object::as_reference).ok();
+    }
+    Ok(found)
+}
+
+/// Gives the objects of one input document new numbers in the output while copying them.
+struct Renumber<'a> {
+    doc: &'a Document,
+    barriers: HashSet<ObjectId>,
+    /// Source id → output id, for selected pages and every object already scheduled.
+    map: HashMap<ObjectId, ObjectId>,
+    /// Objects still to copy: (source id, output id).
+    queue: Vec<(ObjectId, ObjectId)>,
+    /// Next free object number in the output.
+    next: u32,
+}
+
+impl Renumber<'_> {
+    /// Replaces every reference inside `object` by its output id (scheduling objects not yet
+    /// copied), or by null for barriers and missing objects.
+    fn rewrite(&mut self, object: &mut Object, out_objects: usize) -> Result<(), ToolkitError> {
+        match object {
+            Object::Reference(id) => {
+                *object = match self.target(*id, out_objects)? {
+                    Some(new) => Object::Reference(new),
+                    None => Object::Null,
+                };
+            }
+            Object::Array(items) => {
+                for item in items {
+                    self.rewrite(item, out_objects)?;
+                }
+            }
+            Object::Dictionary(dict) => {
+                for (_, value) in dict.iter_mut() {
+                    self.rewrite(value, out_objects)?;
+                }
+            }
+            Object::Stream(stream) => {
+                for (_, value) in stream.dict.iter_mut() {
+                    self.rewrite(value, out_objects)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn target(
+        &mut self,
+        id: ObjectId,
+        out_objects: usize,
+    ) -> Result<Option<ObjectId>, ToolkitError> {
+        if let Some(&new) = self.map.get(&id) {
+            return Ok(Some(new));
+        }
+        if self.barriers.contains(&id) || !self.doc.objects.contains_key(&id) {
+            return Ok(None);
+        }
+        // Objects already written, plus those scheduled but not written yet.
+        if out_objects + self.queue.len() >= PDF_MAX_MERGE_OBJECTS {
+            return Err(ToolkitError::limit(format!(
+                "The merged document would have more than {PDF_MAX_MERGE_OBJECTS} objects"
+            )));
+        }
+        let new = (self.next, 0);
+        self.next += 1;
+        self.map.insert(id, new);
+        self.queue.push((id, new));
+        Ok(Some(new))
+    }
+}
+
 #[cfg(target_arch = "wasm32")]
 mod component {
     wit_bindgen::generate!({ world: "pdf" });
-    use exports::api::{Guest, Part, ToolkitError};
+    use exports::api::{Guest, MergeInput, Part, ToolkitError};
     toolkit_common::wit_error!(exports::api);
 
     fn parts(parts: Vec<super::Part>) -> Vec<Part> {
@@ -369,6 +642,16 @@ mod component {
         }
         fn split_every(input: Vec<u8>, pages_per_part: u32) -> Result<Vec<Part>, ToolkitError> {
             Ok(parts(super::split_every(&input, pages_per_part)?))
+        }
+        fn merge(inputs: Vec<MergeInput>) -> Result<Vec<u8>, ToolkitError> {
+            let inputs: Vec<super::MergeInput> = inputs
+                .iter()
+                .map(|i| super::MergeInput {
+                    bytes: &i.bytes,
+                    pages: &i.pages,
+                })
+                .collect();
+            Ok(super::merge(&inputs)?)
         }
     }
     export!(Component);
@@ -648,5 +931,110 @@ mod tests {
             );
             assert_eq!(err(split(&pdf, "")).0, ErrorCode::Encrypted);
         }
+    }
+
+    fn input<'a>(bytes: &'a [u8], pages: &'a str) -> MergeInput<'a> {
+        MergeInput { bytes, pages }
+    }
+
+    fn page_dicts(doc: &Document) -> usize {
+        doc.objects
+            .values()
+            .filter(|o| matches!(o, Object::Dictionary(d) if d.get(b"Type").and_then(Object::as_name).is_ok_and(|n| n == b"Page")))
+            .count()
+    }
+
+    #[test]
+    fn merges_documents_in_order() {
+        let (a, b) = (sample(3, false), sample(2, true));
+        let merged = merge(&[input(&a, ""), input(&b, "")]).unwrap();
+        assert_eq!(page_labels(&merged), [1, 2, 3, 1, 2]);
+        let doc = Document::load_mem(&merged).unwrap();
+        let pages = doc.get_pages();
+        for &id in pages.values() {
+            // Inherited attributes were copied onto each page.
+            let page = doc.get_dictionary(id).unwrap();
+            assert!(page.has(b"MediaBox"));
+            let (resources, _) = doc.get_page_resources(id).unwrap();
+            assert!(resources.is_some_and(|r| r.has(b"Font")));
+        }
+        let root = doc.catalog().unwrap();
+        assert!(!root.has(b"Outlines"));
+        let pages_id = root.get(b"Pages").unwrap().as_reference().unwrap();
+        let count = doc.get_dictionary(pages_id).unwrap().get(b"Count").unwrap();
+        assert_eq!(count.as_i64().unwrap(), 5);
+        assert_eq!(page_dicts(&doc), 5);
+        // The link on the first input's last page still leads to its own first page.
+        let link_target = |page: ObjectId| -> Object {
+            let annots = doc.get_dictionary(page).unwrap().get(b"Annots").unwrap();
+            let link = annots.as_array().unwrap()[0].as_reference().unwrap();
+            let dest = doc.get_dictionary(link).unwrap().get(b"Dest").unwrap();
+            dest.as_array().unwrap()[0].clone()
+        };
+        assert_eq!(link_target(pages[&3]), Object::Reference(pages[&1]));
+        assert_eq!(link_target(pages[&5]), Object::Reference(pages[&4]));
+        // Document info comes from the first input.
+        let info = doc.trailer.get(b"Info").unwrap().as_reference().unwrap();
+        assert!(doc.get_dictionary(info).unwrap().has(b"Title"));
+        // One copy of each input's content streams; the font is shared within each input.
+        let fonts = doc
+            .objects
+            .values()
+            .filter(|o| matches!(o, Object::Dictionary(d) if d.has(b"BaseFont")))
+            .count();
+        assert_eq!(fonts, 2);
+    }
+
+    #[test]
+    fn merges_selected_and_repeated_pages() {
+        let a = sample(4, true);
+        let b = sample(3, false);
+        let merged = merge(&[input(&a, "4, 1-2, 2"), input(&b, "3")]).unwrap();
+        assert_eq!(page_labels(&merged), [4, 1, 2, 2, 3]);
+        let doc = Document::load_mem(&merged).unwrap();
+        assert_eq!(page_dicts(&doc), 5);
+        // The link from b's page 3 to b's page 1 (not included) is now null, and b's page 1
+        // is not dragged in through it.
+        let last = doc.get_pages()[&5];
+        let annots = doc.get_dictionary(last).unwrap().get(b"Annots").unwrap();
+        let link = annots.as_array().unwrap()[0].as_reference().unwrap();
+        let dest = doc.get_dictionary(link).unwrap().get(b"Dest").unwrap();
+        assert_eq!(dest.as_array().unwrap()[0], Object::Null);
+        // A single input works too (reorders or extracts pages).
+        assert_eq!(page_labels(&merge(&[input(&b, "3-")]).unwrap()), [3]);
+    }
+
+    #[test]
+    fn merged_version_is_the_highest() {
+        let mut doc = Document::load_mem(&sample(1, false)).unwrap();
+        doc.version = "1.7".into();
+        let mut newer = Vec::new();
+        doc.save_to(&mut newer).unwrap();
+        let older = sample(1, false);
+        let merged = merge(&[input(&older, ""), input(&newer, "")]).unwrap();
+        assert_eq!(Document::load_mem(&merged).unwrap().version, "1.7");
+        assert!(merged.starts_with(b"%PDF-1.7"));
+    }
+
+    #[test]
+    fn merge_errors_name_the_file() {
+        let a = sample(3, false);
+        assert_eq!(err(merge(&[])).0, ErrorCode::InvalidInput);
+        let e = merge(&[input(&a, ""), input(&a, "1, 9")]).unwrap_err();
+        assert_eq!((e.code, e.offset), (ErrorCode::InvalidInput, Some(3)));
+        assert_eq!(
+            e.message,
+            "File 2: Page 9 does not exist; the document has 3 pages"
+        );
+        let e = merge(&[input(&a, ""), input(b"hello", "")]).unwrap_err();
+        assert_eq!(e.code, ErrorCode::UnsupportedFormat);
+        assert!(e.message.starts_with("File 2: Not a PDF"), "{}", e.message);
+        let many = vec![input(&a, "1"); PDF_MAX_MERGE_FILES + 1];
+        assert_eq!(err(merge(&many)).0, ErrorCode::LimitExceeded);
+        let big = vec![b' '; PDF_MAX_INPUT + 1];
+        assert_eq!(err(merge(&[input(&big, "")])).0, ErrorCode::LimitExceeded);
+        let ranges = vec!["1-3"; 900].join(",");
+        let too_many_pages = vec![input(&a, &ranges); 4];
+        assert_eq!(err(merge(&too_many_pages)).0, ErrorCode::LimitExceeded);
     }
 }

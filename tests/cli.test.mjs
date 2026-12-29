@@ -284,3 +284,36 @@ test("pdf: page count, split into a directory without overwriting, range errors"
   assert.equal(cli(["pdf", "page-count", "-"], "not a pdf").status, 4);
   assert.equal(cli(["pdf", "split", sample, "--pages", "1", "--every", "2"]).status, 2);
 });
+test("pdf: merge files and stdin with page selections, never overwriting", () => {
+  const sample = join(root, "examples", "sample.pdf");
+  const dir = mkdtempSync(join(tmpdir(), "toolkit-pdf-merge-"));
+  try {
+    const out = join(dir, "merged.pdf");
+    const r = cli(["pdf", "merge", sample, sample, "--pages", "2=3,1", "-o", out]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(run("pdf", "page-count", out), "5\n");
+    const parts = cli(["pdf", "split", out, "-d", dir]);
+    assert.equal(parts.status, 0, parts.stderr);
+    const label = n => readFileSync(join(dir, "merged-" + n + ".pdf"), "latin1").match(/\(Page (\d+)\)/)[1];
+    assert.deepEqual([1, 2, 3, 4, 5].map(label), ["1", "2", "3", "3", "1"]);
+    // An existing output is refused before anything is read.
+    const again = cli(["pdf", "merge", sample, "-o", out]);
+    assert.equal(again.status, 3);
+    assert.match(again.stderr, /will not overwrite/);
+    // stdin as one of the inputs, and stdout as the output.
+    const s = spawnSync(binary, ["--components", components, "pdf", "merge", "-", sample, "-p", "1=2", "-o", "-"], { input: readFileSync(sample) });
+    assert.equal(s.status, 0, String(s.stderr));
+    const stdoutPdf = join(dir, "stdout.pdf");
+    writeFileSync(stdoutPdf, s.stdout);
+    assert.equal(run("pdf", "page-count", stdoutPdf), "4\n");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  const bad = cli(["pdf", "merge", sample, sample, "-p", "2=1,9", "-o", "-"]);
+  assert.equal(bad.status, 4);
+  assert.equal(bad.stderr, "toolkit: invalid-input: File 2: Page 9 does not exist; the document has 3 pages (at 2)\n");
+  assert.equal(cli(["pdf", "merge", sample, "-p", "3=1", "-o", "-"]).status, 4);
+  assert.equal(cli(["pdf", "merge", sample, "-p", "1=1", "-p", "1=2", "-o", "-"]).status, 4);
+  assert.equal(cli(["pdf", "merge", "-", "-", "-o", "-"], "x").status, 4);
+  assert.equal(cli(["pdf", "merge", sample]).status, 2);
+});

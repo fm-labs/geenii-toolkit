@@ -120,11 +120,13 @@ export const MODULES = deepFreeze({
     },
   },
   pdf: {
-    version: "0.1.0", status: "stable", maxBytes: 16 * MiB,
+    // 64 MiB: all files of one merge together; each PDF is still at most 16 MiB (PDF_MAX_INPUT).
+    version: "0.2.0", status: "stable", maxBytes: 64 * MiB,
     operations: {
       pageCount: [bytes("input")],
       split: [bytes("input"), text("ranges")],
       splitEvery: [bytes("input"), int("pagesPerPart", 1, 4294967295)],
+      merge: [list("inputs", record("input", [bytes("bytes"), text("pages")]), 100)],
     },
   },
   regex: {

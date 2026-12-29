@@ -81,7 +81,7 @@ for (const browserName of BROWSERS) describe(browserName, () => {
   test("launcher links every microapp and loads no module", async () => {
     const s = await open("./");
     const links = await s.page.locator(".launcher a").evaluateAll(as => as.map(a => a.getAttribute("href")));
-    assert.deepEqual(links, ["text-analyze/", "text-normalize/", "image-convert/", "image-resize/", "text-diff/", "text-markdown/", "markdown-toc/", "text-regex/", "encoding-convert/", "hash-checksum/", "file-base64/", "pdf-split/"]);
+    assert.deepEqual(links, ["text-analyze/", "text-normalize/", "image-convert/", "image-resize/", "text-diff/", "text-markdown/", "markdown-toc/", "text-regex/", "encoding-convert/", "hash-checksum/", "file-base64/", "pdf-split/", "pdf-merge/"]);
     await s.page.waitForLoadState("networkidle");
     assert.deepEqual(s.moduleRequests(), []);
     await s.close();
@@ -422,6 +422,42 @@ for (const browserName of BROWSERS) describe(browserName, () => {
     await submit(page);
     await page.locator("#result .error").waitFor();
     assert.equal(await errorText(page), "Page 7 does not exist; the document has 3 pages (at byte 3)");
+    assertOnlyModule(s, "pdf");
+    await s.close();
+  });
+
+  test("pdf-merge: sample files merged in order with a page selection; reorder; range error names the file", async () => {
+    const s = await open("pdf-merge/");
+    const { page } = s;
+    await page.waitForLoadState("networkidle");
+    assert.deepEqual(s.moduleRequests(), []);
+    await page.locator("#sample").click();
+    await page.locator("#file-name", { hasText: "2 files" }).waitFor();
+    const merged = async () => {
+      await submit(page);
+      const link = page.locator("#result a.download");
+      await link.waitFor();
+      const [download] = await Promise.all([page.waitForEvent("download"), link.click()]);
+      assert.equal(download.suggestedFilename(), "merged.pdf");
+      const pdf = await readFile(await download.path(), "latin1");
+      assert.ok(pdf.startsWith("%PDF-"));
+      return [...pdf.matchAll(/\(([AB]) page (\d)\)/g)].map(m => m[1] + m[2]).sort();
+    };
+    // Sample: a.pdf (3 pages) and b.pdf with pages "2, 1".
+    assert.deepEqual(await merged(), ["A1", "A2", "A3", "B1", "B2"]);
+
+    // Move b.pdf up and take only its page 2, and only page 3 of a.pdf.
+    await page.locator("#merge-files li").nth(1).getByRole("button", { name: "Move up: b.pdf" }).click();
+    assert.deepEqual(await page.locator("#merge-files .merge-file-name").allTextContents(), ["b.pdf", "a.pdf"]);
+    await page.getByLabel("Pages of b.pdf").fill("2");
+    await page.getByLabel("Pages of a.pdf").fill("3");
+    assert.deepEqual(await merged(), ["A3", "B2"]);
+
+    await page.getByRole("button", { name: "Remove: b.pdf" }).click();
+    await page.getByLabel("Pages of a.pdf").fill("1, 4");
+    await submit(page);
+    await page.locator("#result .error").waitFor();
+    assert.equal(await errorText(page), "File 1: Page 4 does not exist; the document has 3 pages (at byte 3)");
     assertOnlyModule(s, "pdf");
     await s.close();
   });

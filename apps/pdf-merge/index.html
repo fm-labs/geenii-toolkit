@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Merge PDFs · Toolkit</title>
+  <link rel="stylesheet" href="../shared/style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="../"><span class="mark" aria-hidden="true">T<span>.</span></span><span><strong>toolkit</strong><small>geenii · WASM</small></span></a>
+    <nav class="topbar-nav" aria-label="Toolkit"><a class="back" href="../">← All tools</a><span class="connection"><span class="local-dot"></span> On-device</span></nav>
+  </header>
+  <main class="content">
+    <section class="panel" aria-labelledby="title">
+      <div class="panel-head"><div><p class="eyebrow">PDF · MERGE</p><h1 id="title">Merge PDFs into one file.</h1><p>Combine several PDFs, or chosen pages of them, in any order. The files never leave this device.</p></div><span class="module-state" id="module-state">Not loaded</span></div>
+      <div class="work-grid">
+        <div class="card">
+          <div class="card-head"><h2>Input</h2><button id="sample" type="button" class="link-button">Use sample</button></div>
+          <form id="tool-form">
+            <label class="file-drop" for="file-input"><span class="file-icon" aria-hidden="true">PDF</span><strong>Choose or drop PDFs</strong><span>Up to 100 unencrypted PDFs · 16 MiB each, 64 MiB together</span><input id="file-input" type="file" accept="application/pdf,.pdf" multiple></label>
+            <p class="file-name" id="file-name">No files selected</p>
+            <ol class="merge-files" id="merge-files"></ol>
+            <div class="actions"><button type="submit" class="primary">Merge <span aria-hidden="true">→</span></button><button type="button" class="cancel" id="cancel" hidden>Cancel</button></div>
+            <p class="hint">Files are merged top to bottom. Leave “Pages” empty to take every page, or list pages and ranges: <code>1-3, 5</code>, <code>8-</code> (to the end), <code>4, 1-3</code> (reordered). Bookmarks are not copied.</p>
+          </form>
+        </div>
+        <div class="card result-card">
+          <div class="card-head"><h2>Result</h2><button class="link-button" id="copy" type="button" hidden>Copy</button></div>
+          <div id="result" class="results" aria-live="polite"><div class="empty"><span class="empty-icon">PDF</span><strong>The merged file appears here</strong><p>Add two or more PDFs and merge them.</p></div></div>
+        </div>
+      </div>
+    </section>
+    <footer>geenii-toolkit <span>pdf@0.2.0</span> <span>•</span> Rust + WebAssembly <span>•</span> No uploads</footer>
+  </main>
+</body>
+</html>
