@@ -7,9 +7,13 @@ use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
 #[derive(Parser)]
-#[command(name = "toolkit", version, about = "Local-first WASM toolkit",
+#[command(
+    name = "toolkit",
+    version,
+    about = "Local-first WASM toolkit",
     after_help = "Exit codes: 0 ok, 1 negative result (digest mismatch, texts differ, no regex match), 2 usage, 3 file I/O, \
-4 input rejected, 5 component missing/mismatched, 6 component failure. See docs/API.md.")]
+4 input rejected, 5 component missing/mismatched, 6 component failure. See docs/API.md."
+)]
 struct Args {
     /// Root of the versioned component repository (default: $TOOLKIT_COMPONENT_DIR or ./dist/components).
     #[arg(long, global = true)]

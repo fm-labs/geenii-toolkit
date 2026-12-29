@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Markdown table of contents · Toolkit</title>
+  <link rel="stylesheet" href="../shared/style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="../"><span class="mark" aria-hidden="true">T<span>.</span></span><span><strong>toolkit</strong><small>geenii · WASM</small></span></a>
+    <nav class="topbar-nav" aria-label="Toolkit"><a class="back" href="../">← All tools</a><span class="connection"><span class="local-dot"></span> On-device</span></nav>
+  </header>
+  <main class="content">
+    <section class="panel" aria-labelledby="title">
+      <div class="panel-head"><div><p class="eyebrow">MARKDOWN · TABLE OF CONTENTS</p><h1 id="title">Build a table of contents.</h1><p>Turn the headings of a Markdown page into a nested list of links, with GitHub-style anchors.</p></div><span class="module-state" id="module-state">Not loaded</span></div>
+      <div class="work-grid">
+        <div class="card">
+          <div class="card-head"><h2>Markdown</h2><button class="link-button" id="sample" type="button">Load sample</button></div>
+          <form id="tool-form">
+            <label for="text-input">Markdown text</label>
+            <textarea id="text-input" rows="14" spellcheck="false" placeholder="# Title…"></textarea>
+            <div class="form-row">
+              <div><label for="min-level">From heading level</label><select id="min-level"><option value="1" selected>H1</option><option value="2">H2</option><option value="3">H3</option><option value="4">H4</option><option value="5">H5</option><option value="6">H6</option></select></div>
+              <div><label for="max-level">To heading level</label><select id="max-level"><option value="1">H1</option><option value="2">H2</option><option value="3" selected>H3</option><option value="4">H4</option><option value="5">H5</option><option value="6">H6</option></select></div>
+            </div>
+            <div class="actions"><button type="submit" class="primary">Build contents <span aria-hidden="true">→</span></button><button type="button" class="cancel" id="cancel" hidden>Cancel</button></div>
+            <p class="hint">Anchors follow GitHub's rules, including <code>-1</code>, <code>-2</code> suffixes for repeated headings. Headings inside code blocks are ignored.</p>
+          </form>
+        </div>
+        <div class="card result-card">
+          <div class="card-head"><h2>Result</h2><button class="link-button" id="copy" type="button" hidden>Copy Markdown</button></div>
+          <div id="result" class="results" aria-live="polite"><div class="empty"><span class="empty-icon">≡</span><strong>The contents appear here</strong><p>Paste Markdown and build its table of contents.</p></div></div>
+        </div>
+      </div>
+    </section>
+    <footer>geenii-toolkit <span>markdown@0.2.0</span> <span>•</span> Rust + WebAssembly <span>•</span> No uploads</footer>
+  </main>
+</body>
+</html>

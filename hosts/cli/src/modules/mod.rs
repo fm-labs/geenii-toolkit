@@ -12,8 +12,7 @@ pub mod text;
 /// Imports every module file needs.
 pub mod prelude {
     pub use crate::host::{
-        load, packaging, print_json, print_text, read_input, read_text, trap,
-        write_output, Exit,
+        load, packaging, print_json, print_text, read_input, read_text, trap, write_output, Exit,
     };
     pub use anyhow::Result;
     pub use clap::{Subcommand, ValueEnum};

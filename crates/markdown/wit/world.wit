@@ -1,4 +1,4 @@
-package toolkit:markdown@0.1.0;
+package toolkit:markdown@0.2.0;
 
 world markdown {
     export api: interface {
@@ -85,9 +85,40 @@ world markdown {
             blocked-urls: u32,
         }
 
+        record toc-options {
+            /// Shallowest heading level included, 1-6.
+            min-level: u8,
+            /// Deepest heading level included, 1-6, at least min-level.
+            max-level: u8,
+        }
+        /// One heading of the table of contents. The tree is flattened in document
+        /// order: `parent` points at an earlier entry.
+        record toc-entry {
+            level: u8,
+            /// Plain text of the heading (formatting, images and raw HTML removed).
+            text: string,
+            /// GitHub-style anchor without "#", unique within the document. Every
+            /// heading counts towards duplicates, including levels outside the range.
+            anchor: string,
+            line: u32,
+            /// 0 for top-level entries.
+            depth: u8,
+            /// Index into `entries` of the nearest earlier entry with a lower level.
+            parent: option<u32>,
+        }
+        record table-of-contents {
+            entries: list<toc-entry>,
+            /// Nested Markdown list of links, two spaces of indent per depth.
+            markdown: string,
+            /// More than 2000 headings in range; the rest are left out.
+            truncated: bool,
+        }
+
         /// Input at most 4 MiB. CommonMark plus the GFM extensions.
         analyze: func(input: string) -> result<markdown-info, toolkit-error>;
         /// Allowed URLs: relative, #fragment, http, https, mailto; data:image/(png|gif|jpeg|webp) for images.
         to-html: func(input: string, options: render-options) -> result<render-result, toolkit-error>;
+        /// Table of contents from ATX and setext headings (GFM parsing).
+        toc: func(input: string, options: toc-options) -> result<table-of-contents, toolkit-error>;
     }
 }

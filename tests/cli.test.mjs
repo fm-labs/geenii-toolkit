@@ -203,3 +203,19 @@ test("markdown: analyze JSON and safe HTML output", () => {
   assert.equal(cli(["markdown", "html", "-", "--raw-html", "drop"], "<i>x</i>\n").stdout, "<p>x</p>\n");
   assert.equal(cli(["markdown", "html", "-"], Buffer.from([0x23, 0xff])).status, 4); // input is not UTF-8
 });
+test("markdown: toc as Markdown list and JSON", () => {
+  const md = "# Guide\n\n## Install\n\n### Docker\n\n## Install\n";
+  const t = cli(["markdown", "toc", "-"], md);
+  assert.equal(t.status, 0, t.stderr);
+  assert.equal(t.stdout, "- [Guide](#guide)\n  - [Install](#install)\n    - [Docker](#docker)\n  - [Install](#install-1)\n");
+  const j = cli(["markdown", "toc", "-", "--min-level", "2", "--max-level", "2", "--json"], md);
+  assert.equal(j.status, 0, j.stderr);
+  assert.deepEqual(JSON.parse(j.stdout), { entries: [
+    { level: 2, text: "Install", anchor: "install", line: 3, depth: 0, parent: null },
+    { level: 2, text: "Install", anchor: "install-1", line: 7, depth: 0, parent: null },
+  ], truncated: false });
+  assert.equal(cli(["markdown", "toc", "-", "--max-level", "7"], md).status, 2);
+  const bad = cli(["markdown", "toc", "-", "--min-level", "3", "--max-level", "2"], md);
+  assert.equal(bad.status, 4);
+  assert.match(bad.stderr, /^toolkit: invalid-input: /);
+});

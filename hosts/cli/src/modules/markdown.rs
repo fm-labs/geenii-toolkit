@@ -1,7 +1,7 @@
 use super::prelude::*;
 use toolkit_common::MARKDOWN_MAX_INPUT;
 
-pub const VERSION: &str = "0.1.0";
+pub const VERSION: &str = "0.2.0";
 mod bind {
     wasmtime::component::bindgen!({ path: "../../crates/markdown/wit", world: "markdown" });
 }
@@ -27,6 +27,21 @@ pub enum Cmd {
         /// Plain CommonMark: no tables, strikethrough, task lists or footnotes.
         #[arg(long)]
         no_gfm: bool,
+        #[arg(short, long, default_value = "-")]
+        output: PathBuf,
+    },
+    /// Table of contents from the headings: a nested Markdown list of links, or JSON.
+    Toc {
+        input: PathBuf,
+        /// Shallowest heading level to include.
+        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u8).range(1..=6))]
+        min_level: u8,
+        /// Deepest heading level to include.
+        #[arg(long, default_value_t = 6, value_parser = clap::value_parser!(u8).range(1..=6))]
+        max_level: u8,
+        /// Print the entries (level, text, anchor, line, depth, parent) as JSON.
+        #[arg(long)]
+        json: bool,
         #[arg(short, long, default_value = "-")]
         output: PathBuf,
     },
@@ -93,6 +108,38 @@ pub fn run(root: &Path, cmd: Cmd) -> Result<Exit> {
                 );
             }
             write_output(&output, r.html.as_bytes())?;
+        }
+        Cmd::Toc {
+            input,
+            min_level,
+            max_level,
+            json,
+            output,
+        } => {
+            let text = read_text(&input, MARKDOWN_MAX_INPUT)?;
+            let options = api::TocOptions {
+                min_level,
+                max_level,
+            };
+            let t = b
+                .api()
+                .call_toc(&mut s, &text, options)
+                .map_err(trap)?
+                .map_err(|e| crate::guest_err!(api, e))?;
+            if t.truncated {
+                eprintln!("toolkit: more than 2000 headings; the rest are left out");
+            }
+            if json {
+                let value = json!({
+                    "entries": t.entries.iter().map(|e| json!({"level": e.level, "text": e.text, "anchor": e.anchor, "line": e.line, "depth": e.depth, "parent": e.parent})).collect::<Vec<_>>(),
+                    "truncated": t.truncated,
+                });
+                let mut bytes = serde_json::to_vec_pretty(&value)?;
+                bytes.push(b'\n');
+                write_output(&output, &bytes)?;
+            } else {
+                write_output(&output, t.markdown.as_bytes())?;
+            }
         }
     }
     Ok(Exit::Ok)

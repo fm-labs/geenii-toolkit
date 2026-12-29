@@ -81,7 +81,7 @@ for (const browserName of BROWSERS) describe(browserName, () => {
   test("launcher links every microapp and loads no module", async () => {
     const s = await open("./");
     const links = await s.page.locator(".launcher a").evaluateAll(as => as.map(a => a.getAttribute("href")));
-    assert.deepEqual(links, ["text-analyze/", "text-normalize/", "image-convert/", "image-resize/", "text-diff/", "text-markdown/", "text-regex/", "encoding-convert/", "hash-checksum/"]);
+    assert.deepEqual(links, ["text-analyze/", "text-normalize/", "image-convert/", "image-resize/", "text-diff/", "text-markdown/", "markdown-toc/", "text-regex/", "encoding-convert/", "hash-checksum/"]);
     await s.page.waitForLoadState("networkidle");
     assert.deepEqual(s.moduleRequests(), []);
     await s.close();
@@ -229,6 +229,30 @@ for (const browserName of BROWSERS) describe(browserName, () => {
     const warnings = await page.locator("#result .md-warnings li").allTextContents();
     assert.deepEqual(warnings, ["Line 3: no definition for [missing]", "1 unsafe link(s) blocked", "1 raw HTML piece(s) shown as text"]);
     assert.deepEqual(await page.locator("#result .md-outline li").allTextContents(), ["Release notes", "Checklist"]);
+    assertOnlyModule(s, "markdown");
+    await s.close();
+  });
+
+  test("markdown-toc: nested tree, anchors, level range, copyable Markdown", async () => {
+    const s = await open("markdown-toc/");
+    const { page } = s;
+    await page.waitForLoadState("networkidle");
+    assert.deepEqual(s.moduleRequests(), []);
+    await submit(page);
+    await page.locator("#result .toc-tree").waitFor();
+    // Default range H1–H3: "Exit codes" (H4) is left out.
+    assert.deepEqual(await page.locator("#result .toc-tree > li > ul > li > .toc-text").allTextContents(),
+      ["Install", "Usage", "Usage", "Setext heading", "Grüße & FAQ?"]);
+    assert.deepEqual(await page.locator("#result .toc-tree .toc-anchor").allTextContents(),
+      ["#toolkit-guide", "#install", "#with-docker", "#from-source", "#usage", "#command-line", "#usage-1", "#setext-heading", "#grüße--faq"]);
+    assert.match(await page.locator("#result pre.toc-markdown").textContent(), /^- \[Toolkit guide\]\(#toolkit-guide\)\n  - \[Install\]\(#install\)\n    - \[With Docker\]/);
+    assert.equal(await page.locator("#copy").isHidden(), false);
+    await page.locator("#max-level").selectOption("4");
+    await submit(page);
+    await page.locator("#result .toc-anchor", { hasText: "#exit-codes" }).waitFor();
+    await page.locator("#min-level").selectOption("5");
+    await submit(page);
+    await page.locator("#result .error").waitFor();
     assertOnlyModule(s, "markdown");
     await s.close();
   });

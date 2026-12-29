@@ -1,6 +1,7 @@
 [package]
 name = "toolkit-markdown"
-version.workspace = true
+# 0.2.0: adds the toc operation (new export); other crates stay on the workspace version.
+version = "0.2.0"
 edition.workspace = true
 publish.workspace = true
 
@@ -10,6 +11,8 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 toolkit-common.workspace = true
 pulldown-cmark.workspace = true
+# Only is_combining_mark (General_Category=Mark) for GitHub-style anchors.
+unicode-normalization.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wit-bindgen.workspace = true

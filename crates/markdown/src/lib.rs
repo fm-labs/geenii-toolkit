@@ -340,12 +340,150 @@ pub fn to_html(input: &str, raw: RawHtml, gfm: bool) -> Result<Rendered, Toolkit
     })
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TocEntry {
+    pub level: u8,
+    pub text: String,
+    pub anchor: String,
+    pub line: u32,
+    pub depth: u8,
+    pub parent: Option<u32>,
+}
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Toc {
+    pub entries: Vec<TocEntry>,
+    pub markdown: String,
+    pub truncated: bool,
+}
+
+/// GitHub's heading anchor (github-slugger): lowercase, keep letters, marks, numbers,
+/// `_`, `-` and spaces, then turn each space into `-`.
+pub fn slug(text: &str) -> String {
+    text.to_lowercase()
+        .chars()
+        .filter(|&c| {
+            c.is_alphanumeric()
+                || c == '_'
+                || c == '-'
+                || c == ' '
+                || unicode_normalization::char::is_combining_mark(c)
+        })
+        .map(|c| if c == ' ' { '-' } else { c })
+        .collect()
+}
+
+/// Makes anchors unique the way github-slugger does: `a`, `a-1`, `a-2`, …
+#[derive(Default)]
+struct Slugger(std::collections::HashMap<String, u32>);
+impl Slugger {
+    fn unique(&mut self, base: String) -> String {
+        let mut result = base.clone();
+        while self.0.contains_key(&result) {
+            // The counter lives on the original slug.
+            let n = self.0.get_mut(&base).expect("base is registered first");
+            *n += 1;
+            result = format!("{base}-{n}");
+        }
+        self.0.insert(result.clone(), 0);
+        result
+    }
+}
+
+/// Backslash-escapes every ASCII punctuation character (always valid in CommonMark).
+fn escape_link_text(text: &str, out: &mut String) {
+    for c in text.chars() {
+        if c.is_ascii_punctuation() {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+}
+
+pub fn toc(input: &str, min_level: u8, max_level: u8) -> Result<Toc, ToolkitError> {
+    check_input(input.len(), MARKDOWN_MAX_INPUT)?;
+    if !(1..=6).contains(&min_level) || !(1..=6).contains(&max_level) || min_level > max_level {
+        return Err(ToolkitError::invalid(
+            "Heading levels must be between 1 and 6, minimum not above maximum",
+        ));
+    }
+    let lines = Lines::new(input);
+    let mut toc = Toc::default();
+    let mut slugger = Slugger::default();
+    // Open ancestors: (level, index).
+    let mut stack: Vec<(u8, u32)> = Vec::new();
+    let mut heading: Option<(u8, String, u32)> = None;
+    let mut in_image = 0u32;
+    for (event, range) in Parser::new_ext(input, options(true)).into_offset_iter() {
+        match event {
+            Event::Start(Tag::Heading { level, .. }) => {
+                heading = Some((level as u8, String::new(), lines.of(range.start)))
+            }
+            Event::End(TagEnd::Heading(_)) => {
+                let Some((level, text, line)) = heading.take() else {
+                    continue;
+                };
+                let text = text.trim().to_string();
+                // Every heading takes its anchor, even when it is out of range.
+                let anchor = slugger.unique(slug(&text));
+                if level < min_level || level > max_level {
+                    continue;
+                }
+                if toc.entries.len() >= MARKDOWN_MAX_ITEMS {
+                    toc.truncated = true;
+                    continue;
+                }
+                while stack.last().is_some_and(|&(l, _)| l >= level) {
+                    stack.pop();
+                }
+                let depth = stack.len() as u8;
+                let parent = stack.last().map(|&(_, i)| i);
+                stack.push((level, toc.entries.len() as u32));
+                for _ in 0..depth {
+                    toc.markdown.push_str("  ");
+                }
+                toc.markdown.push_str("- [");
+                escape_link_text(&text, &mut toc.markdown);
+                toc.markdown.push_str("](#");
+                toc.markdown.push_str(&anchor);
+                toc.markdown.push_str(")\n");
+                toc.entries.push(TocEntry {
+                    level,
+                    text,
+                    anchor,
+                    line,
+                    depth,
+                    parent,
+                });
+            }
+            Event::Start(Tag::Image { .. }) => in_image += 1,
+            Event::End(TagEnd::Image) => in_image = in_image.saturating_sub(1),
+            Event::Text(t) | Event::Code(t) if in_image == 0 => {
+                if let Some(h) = heading.as_mut() {
+                    h.1.push_str(&t);
+                }
+            }
+            Event::SoftBreak | Event::HardBreak => {
+                if let Some(h) = heading.as_mut() {
+                    h.1.push(' ');
+                }
+            }
+            _ => {}
+        }
+    }
+    if toc.markdown.len() > MARKDOWN_MAX_OUTPUT {
+        return Err(ToolkitError::limit(format!(
+            "Table of contents exceeds {MARKDOWN_MAX_OUTPUT} bytes"
+        )));
+    }
+    Ok(toc)
+}
+
 #[cfg(target_arch = "wasm32")]
 mod component {
     wit_bindgen::generate!({ world: "markdown" });
     use exports::api::{
         CodeBlock, Guest, Heading, Link, LinkKind, MarkdownInfo, RawHtmlPolicy, RenderOptions,
-        RenderResult, ToolkitError, UndefinedReference,
+        RenderResult, TableOfContents, TocEntry, TocOptions, ToolkitError, UndefinedReference,
     };
     toolkit_common::wit_error!(exports::api);
 
@@ -415,6 +553,25 @@ mod component {
                 html: r.html,
                 raw_html: r.raw_html,
                 blocked_urls: r.blocked_urls,
+            })
+        }
+        fn toc(input: String, options: TocOptions) -> Result<TableOfContents, ToolkitError> {
+            let t = super::toc(&input, options.min_level, options.max_level)?;
+            Ok(TableOfContents {
+                entries: t
+                    .entries
+                    .into_iter()
+                    .map(|e| TocEntry {
+                        level: e.level,
+                        text: e.text,
+                        anchor: e.anchor,
+                        line: e.line,
+                        depth: e.depth,
+                        parent: e.parent,
+                    })
+                    .collect(),
+                markdown: t.markdown,
+                truncated: t.truncated,
             })
         }
     }
@@ -589,6 +746,7 @@ mod tests {
             let t = std::time::Instant::now();
             let _ = to_html(&input, RawHtml::Escape, true);
             let _ = analyze(&input);
+            let _ = toc(&input, 1, 6);
             assert!(
                 t.elapsed().as_secs() < 5,
                 "{:?}… took {:?}",
@@ -599,5 +757,71 @@ mod tests {
         let many: String = (0..3000).map(|i| format!("# h{i}\n")).collect();
         let i = analyze(&many).unwrap();
         assert_eq!((i.headings.len(), i.truncated), (MARKDOWN_MAX_ITEMS, true));
+    }
+
+    #[test]
+    fn toc_tree_anchors_and_markdown() {
+        let doc = "# Intro\n\n## Setup `cargo`\n\n#### Deep\n\n## Setup cargo\n\nTitle *two*\n---------\n\n# Grüße & Café — ok?\n\n## ![logo](x.png) Usage\n\n```\n# not a heading\n```\n\n# Intro\n";
+        let t = toc(doc, 1, 6).unwrap();
+        let got: Vec<_> = t
+            .entries
+            .iter()
+            .map(|e| {
+                (
+                    e.level,
+                    e.text.as_str(),
+                    e.anchor.as_str(),
+                    e.depth,
+                    e.parent,
+                )
+            })
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (1, "Intro", "intro", 0, None),
+                (2, "Setup cargo", "setup-cargo", 1, Some(0)),
+                (4, "Deep", "deep", 2, Some(1)),
+                (2, "Setup cargo", "setup-cargo-1", 1, Some(0)),
+                (2, "Title two", "title-two", 1, Some(0)),
+                (1, "Grüße & Café — ok?", "grüße--café--ok", 0, None),
+                (2, "Usage", "usage", 1, Some(5)),
+                (1, "Intro", "intro-1", 0, None),
+            ]
+        );
+        assert_eq!(t.entries[4].line, 9);
+        assert_eq!(
+            t.markdown,
+            "- [Intro](#intro)\n  - [Setup cargo](#setup-cargo)\n    - [Deep](#deep)\n  - [Setup cargo](#setup-cargo-1)\n  - [Title two](#title-two)\n- [Grüße \\& Café — ok\\?](#grüße--café--ok)\n  - [Usage](#usage)\n- [Intro](#intro-1)\n"
+        );
+        assert!(!t.truncated);
+    }
+
+    #[test]
+    fn toc_level_range_and_slugs() {
+        // Out-of-range headings still reserve their anchors.
+        let t = toc("# A\n## A\n### A\n## B\n", 2, 3).unwrap();
+        let got: Vec<_> = t
+            .entries
+            .iter()
+            .map(|e| (e.anchor.as_str(), e.depth, e.parent))
+            .collect();
+        assert_eq!(got, [("a-1", 0, None), ("a-2", 1, Some(0)), ("b", 0, None)]);
+        // github-slugger: "a-1" taken by a heading, so the second "a" becomes "a-2".
+        let t = toc("# a\n# a-1\n# a\n", 1, 6).unwrap();
+        let anchors: Vec<_> = t.entries.iter().map(|e| e.anchor.as_str()).collect();
+        assert_eq!(anchors, ["a", "a-1", "a-2"]);
+        assert_eq!(slug("Cafe\u{301} [x](y) _z_"), "cafe\u{301}-xy-_z_");
+        assert_eq!(slug("हिन्दी"), "हिन्दी");
+        for (min, max) in [(0, 6), (1, 7), (4, 3)] {
+            assert_eq!(
+                toc("# a", min, max).unwrap_err().code,
+                toolkit_common::ErrorCode::InvalidInput
+            );
+        }
+        let many: String = (0..2100).map(|i| format!("# h{i}\n")).collect();
+        let t = toc(&many, 1, 6).unwrap();
+        assert_eq!((t.entries.len(), t.truncated), (MARKDOWN_MAX_ITEMS, true));
+        assert!(toc("", 1, 6).unwrap().entries.is_empty());
     }
 }

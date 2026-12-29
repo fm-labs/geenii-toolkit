@@ -98,10 +98,11 @@ export const MODULES = deepFreeze({
     },
   },
   markdown: {
-    version: "0.1.0", status: "stable", maxBytes: 4 * MiB,
+    version: "0.2.0", status: "stable", maxBytes: 4 * MiB,
     operations: {
       analyze: [text("input")],
       toHtml: [text("input"), record("options", [oneOf("rawHtml", ["escape", "drop"]), bool("gfm")])],
+      toc: [text("input"), record("options", [int("minLevel", 1, 6), int("maxLevel", 1, 6)])],
     },
   },
   regex: {

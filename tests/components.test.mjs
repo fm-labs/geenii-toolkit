@@ -166,6 +166,18 @@ test("markdown component: analysis, safe HTML, blocked URLs, structured errors",
   assert.deepEqual(r, { html: '<p>&lt;b onclick=x&gt;hi&lt;/b&gt; <a href="#">x</a></p>\n', rawHtml: 2, blockedUrls: 1 });
   assert.equal(m.toHtml("<b>hi</b>\n", { rawHtml: "drop", gfm: false }).html, "<p>hi</p>\n");
   assert.equal(guestError(() => m.analyze("a".repeat(4 * 1024 * 1024 + 1))).code, "limit-exceeded");
+  const t = m.toc("# A\n\n### B *b*\n\n## A\n\n# C\n", { minLevel: 1, maxLevel: 6 });
+  assert.deepEqual(t, {
+    entries: [
+      { level: 1, text: "A", anchor: "a", line: 1, depth: 0, parent: undefined },
+      { level: 3, text: "B b", anchor: "b-b", line: 3, depth: 1, parent: 0 },
+      { level: 2, text: "A", anchor: "a-1", line: 5, depth: 1, parent: 0 },
+      { level: 1, text: "C", anchor: "c", line: 7, depth: 0, parent: undefined },
+    ],
+    markdown: "- [A](#a)\n  - [B b](#b-b)\n  - [A](#a-1)\n- [C](#c)\n",
+    truncated: false,
+  });
+  assert.equal(guestError(() => m.toc("# a", { minLevel: 3, maxLevel: 2 })).code, "invalid-input");
 });
 test("manifest lists every module's actual generated entries", async () => {
   const m = JSON.parse(await readFile(new URL("manifest.json", base), "utf8"));
