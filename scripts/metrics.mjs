@@ -40,6 +40,12 @@ function markdownInput() {
   const section = "## Section\n\nSome *emphasis*, a [link](https://example.com) and `code`. Grüße 👩‍💻\n\n- [x] done\n- [ ] todo\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```rust\nfn main() {}\n```\n\n";
   return section.repeat(Math.ceil(1024 * 1024 / Buffer.byteLength(section)));
 }
+// ≈4 MiB CSV: header + rows with a quoted, comma-containing field.
+function csvInput() {
+  const rows = ["id,name,city,amount,note"];
+  for (let i = 0; rows.length * 52 < 4 * 1024 * 1024; i++) rows.push(i + ",Name " + i + ",City " + (i % 97) + "," + (i * 7 % 1000) + ".5,\"note, " + i + "\"");
+  return new TextEncoder().encode(rows.join("\n") + "\n");
+}
 // A 200-page PDF (one text line per page, shared font), built with a classic xref table.
 function pdfInput() {
   const pages = 200, objects = [null, "<< /Type /Catalog /Pages 2 0 R >>", "",
@@ -87,6 +93,11 @@ const WORKLOADS = {
     label: "decode 16 MiB as MIME-wrapped base64",
     run: (api, input) => api.decode(input, { alphabet: "any", padding: "optional", ignoreWhitespace: true }),
     input: api => api.encode(bytesInput(), { alphabet: "standard", padding: true, lineLength: 76 }),
+  },
+  csv: {
+    label: "toJson ≈4 MiB CSV (header, objects)",
+    run: (api, input) => api.toJson(input, { delimiter: 44, quote: 34, hasHeader: true, flexible: false }, { pretty: false, headerNames: "reject" }),
+    input: csvInput,
   },
   pdf: { label: "split a 200-page PDF into one file per page", run: (api, input) => api.split(input, ""), input: pdfInput },
 };
@@ -206,6 +217,8 @@ function cliTimings() {
     writeFileSync(mdFile, markdownInput());
     const pdfFile = join(dir, "input.pdf");
     writeFileSync(pdfFile, pdfInput());
+    const csvFile = join(dir, "input.csv");
+    writeFileSync(csvFile, csvInput());
     const components = join(root, "dist/components");
     const cases = {
       text: ["text", "analyze", textFile, "--top", "10"],
@@ -218,6 +231,7 @@ function cliTimings() {
       markdown: ["markdown", "html", mdFile],
       base64: ["base64", "encode", binFile, "--wrap", "76"],
       pdf: ["pdf", "page-count", pdfFile],
+      csv: ["csv", "convert", csvFile, "--to-delimiter", "tab"],
     };
     // Exit 1 is a negative result (texts differ), not a failure.
     const ok = { diff: [0, 1] };

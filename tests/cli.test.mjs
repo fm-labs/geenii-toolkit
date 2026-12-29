@@ -251,6 +251,36 @@ test("base64: encode options, binary round trip through stdout, data URLs, stric
   assert.equal(cli(["base64", "encode", "-", "--wrap", "2"], "x").status, 4);
   assert.equal(cli(["base64", "decode", "-", "--alphabet", "base32"], "x").status, 2);
 });
+test("csv: inspect, preview, to-json, convert to TSV, formula-safe, errors and exit codes", () => {
+  const sample = join(root, "examples", "sample.csv");
+  const info = JSON.parse(run("csv", "inspect", sample));
+  assert.deepEqual([info.rows, info.columns, info.formulaCells], [4, 4, 1]);
+  assert.deepEqual(info.headers, ["id", "name", "city", "note"]);
+  const page = JSON.parse(run("csv", "preview", sample, "--start", "3", "--rows", "1"));
+  assert.deepEqual(page.rows, [{ index: 3, line: 6, fields: ["4", "Katherine Johnson", "Hampton", "=1+1"] }]);
+  assert.equal(JSON.parse(run("csv", "to-json", sample, "--pretty"))[2].note, "Two\nlines");
+  assert.equal(cli(["csv", "to-json", "-", "--no-header", "-d", "semicolon"], "a;b\n1;2\n").stdout, '[["a","b"],["1","2"]]');
+  const tsv = cli(["csv", "convert", sample, "--to-delimiter", "tab", "--formula-safe"]);
+  assert.equal(tsv.status, 0, tsv.stderr);
+  assert.equal(tsv.stdout.split("\n").at(-2), "4\tKatherine Johnson\tHampton\t'=1+1");
+  // Write to a new file; never overwrite.
+  const dir = mkdtempSync(join(tmpdir(), "toolkit-csv-"));
+  try {
+    const out = join(dir, "rows.json");
+    assert.equal(cli(["csv", "to-json", sample, "-o", out]).status, 0);
+    assert.equal(JSON.parse(readFileSync(out, "utf8")).length, 4);
+    assert.equal(cli(["csv", "to-json", sample, "-o", out]).status, 3);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+
+  const ragged = cli(["csv", "to-json", "-"], "a,b\n1\n");
+  assert.equal(ragged.status, 4);
+  assert.match(ragged.stderr, /^toolkit: malformed-data: Record 2 \(line 2\).*\(at 4\)/);
+  assert.equal(cli(["csv", "to-json", "-", "--flexible"], "a,b\n1\n").stdout, '[{"a":"1","b":null}]');
+  assert.equal(cli(["csv", "to-json", "-"], "a,a\n1,2\n").status, 4);
+  assert.equal(cli(["csv", "to-json", "-", "--rename-headers"], "a,a\n1,2\n").stdout, '[{"a":"1","a_2":"2"}]');
+  assert.equal(cli(["csv", "preview", "-", "--rows", "501"], "a").status, 4);
+  assert.equal(cli(["csv", "inspect", "-", "-d", "ab"], "a").status, 2);
+});
 test("pdf: page count, split into a directory without overwriting, range errors", () => {
   const sample = join(root, "examples", "sample.pdf");
   assert.equal(run("pdf", "page-count", sample), "3\n");

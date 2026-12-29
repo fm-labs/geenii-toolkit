@@ -81,7 +81,7 @@ for (const browserName of BROWSERS) describe(browserName, () => {
   test("launcher links every microapp and loads no module", async () => {
     const s = await open("./");
     const links = await s.page.locator(".launcher a").evaluateAll(as => as.map(a => a.getAttribute("href")));
-    assert.deepEqual(links, ["text-analyze/", "text-normalize/", "image-convert/", "image-resize/", "text-diff/", "text-markdown/", "markdown-toc/", "text-regex/", "encoding-convert/", "hash-checksum/", "file-base64/", "pdf-split/", "pdf-merge/"]);
+    assert.deepEqual(links, ["text-analyze/", "text-normalize/", "image-convert/", "image-resize/", "text-diff/", "text-markdown/", "markdown-toc/", "text-regex/", "encoding-convert/", "hash-checksum/", "file-base64/", "pdf-split/", "pdf-merge/", "csv-convert/"]);
     await s.page.waitForLoadState("networkidle");
     assert.deepEqual(s.moduleRequests(), []);
     await s.close();
@@ -459,6 +459,60 @@ for (const browserName of BROWSERS) describe(browserName, () => {
     await page.locator("#result .error").waitFor();
     assert.equal(await errorText(page), "File 1: Page 4 does not exist; the document has 3 pages (at byte 3)");
     assertOnlyModule(s, "pdf");
+    await s.close();
+  });
+
+  test("csv-convert: summary, paginated table, JSON and formula-safe TSV downloads, ragged-row error", async () => {
+    const s = await open("csv-convert/");
+    const { page } = s;
+    await page.waitForLoadState("networkidle");
+    assert.deepEqual(s.moduleRequests(), []);
+    await page.locator("#sample").click();
+    await page.locator("#file-name", { hasText: "people.csv" }).waitFor();
+    await submit(page);
+    await page.locator("#result a.download").waitFor();
+    assert.equal(await page.locator("#result .csv-page").textContent(), "Rows 1–4 of 4");
+    assert.deepEqual(await page.locator("#result .csv-table thead th").allTextContents(), ["#", "id", "name", "city", "note"]);
+    assert.equal(await page.locator("#result .csv-table tbody tr").nth(2).locator("td").nth(4).textContent(), "Two\nlines");
+    assert.match(await page.locator("#result .csv-warnings").textContent(), /1 cells start with =/);
+    let [download] = await Promise.all([page.waitForEvent("download"), page.locator("#result a.download").click()]);
+    assert.equal(download.suggestedFilename(), "people.json");
+    const rows = JSON.parse(await readFile(await download.path(), "utf8"));
+    assert.deepEqual(rows[1], { id: "2", name: "Grace Hopper", city: "New York", note: 'Said "It\'s easier to ask forgiveness"' });
+
+    await page.locator("#output").selectOption("tsv");
+    await page.locator("#formula-safe").check();
+    await submit(page);
+    await page.locator("#result a.download", { hasText: "people.tsv" }).waitFor();
+    [download] = await Promise.all([page.waitForEvent("download"), page.locator("#result a.download").click()]);
+    const tsv = await readFile(await download.path(), "utf8");
+    assert.equal(tsv.split("\n").at(-2), "4\tKatherine Johnson\tHampton\t'=1+1");
+
+    // 120 semicolon-separated rows: three pages of 50.
+    const big = "n;sq\n" + Array.from({ length: 120 }, (_, i) => i + ";" + i * i).join("\n") + "\n";
+    await page.locator("#file-input").setInputFiles({ name: "squares.csv", mimeType: "text/csv", buffer: Buffer.from(big) });
+    await page.locator("#delimiter").selectOption("59");
+    await page.locator("#output").selectOption("none");
+    await submit(page);
+    await page.locator("#result .csv-page", { hasText: "Rows 1–50 of 120" }).waitFor();
+    await page.locator("#result .csv-pager button", { hasText: "Next" }).click();
+    await page.locator("#result .csv-page", { hasText: "Rows 51–100 of 120" }).waitFor();
+    await page.locator("#result .csv-pager button", { hasText: "Next" }).click();
+    await page.locator("#result .csv-page", { hasText: "Rows 101–120 of 120" }).waitFor();
+    assert.deepEqual(await page.locator("#result .csv-table tbody tr").last().locator("td").allTextContents(), ["120", "119", "14161"]);
+    assert.equal(await page.locator("#result .csv-pager button", { hasText: "Next" }).isDisabled(), true);
+    assert.equal(await page.locator("#result a.download").count(), 0);
+
+    // Ragged rows: the guest's byte offset reaches the page unless allowed.
+    await page.locator("#file-input").setInputFiles({ name: "ragged.csv", mimeType: "text/csv", buffer: Buffer.from("a;b\n1\n") });
+    await submit(page);
+    await page.locator("#result .error").waitFor();
+    assert.equal(await errorText(page), "Record 2 (line 2) has 1 fields but the first record has 2; allow ragged rows (flexible) to accept it (at byte 4)");
+    await page.locator("#flexible").check();
+    await submit(page);
+    await page.locator("#result .csv-page", { hasText: "Rows 1–1 of 1" }).waitFor();
+    assert.equal(await page.locator("#result .csv-missing").count(), 1);
+    assertOnlyModule(s, "csv");
     await s.close();
   });
 

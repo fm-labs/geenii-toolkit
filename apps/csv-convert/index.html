@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>CSV viewer &amp; converter · Toolkit</title>
+  <link rel="stylesheet" href="../shared/style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="../"><span class="mark" aria-hidden="true">T<span>.</span></span><span><strong>toolkit</strong><small>geenii · WASM</small></span></a>
+    <nav class="topbar-nav" aria-label="Toolkit"><a class="back" href="../">← All tools</a><span class="connection"><span class="local-dot"></span> On-device</span></nav>
+  </header>
+  <main class="content">
+    <section class="panel" aria-labelledby="title">
+      <div class="panel-head"><div><p class="eyebrow">DATA · CSV</p><h1 id="title">Look inside a CSV file and convert it.</h1><p>Check columns and rows, page through the table, and save it as JSON, CSV or TSV with another delimiter.</p></div><span class="module-state" id="module-state">Not loaded</span></div>
+      <div class="work-grid">
+        <div class="card">
+          <div class="card-head"><h2>Input</h2><button id="sample" type="button" class="link-button">Use sample</button></div>
+          <form id="tool-form">
+            <label class="file-drop" for="file-input"><span class="file-icon" aria-hidden="true">CSV</span><strong>Choose or drop a CSV or TSV file</strong><span>UTF-8 text · up to 16 MiB</span><input id="file-input" type="file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain"></label>
+            <p class="file-name" id="file-name">No file selected</p>
+            <div class="form-row">
+              <div><label for="delimiter">Delimiter</label><select id="delimiter"><option value="44">Comma ,</option><option value="59">Semicolon ;</option><option value="9">Tab</option><option value="124">Pipe |</option></select></div>
+              <div><label for="output">Convert to</label><select id="output"><option value="json">JSON</option><option value="csv">CSV (comma)</option><option value="csv-semicolon">CSV (semicolon)</option><option value="tsv">TSV (tab)</option><option value="none">Nothing (preview only)</option></select></div>
+            </div>
+            <fieldset class="checks">
+              <legend>Reading</legend>
+              <label><input type="checkbox" id="has-header" checked> First row holds column names</label>
+              <label><input type="checkbox" id="flexible"> Allow rows with a different number of fields</label>
+            </fieldset>
+            <fieldset class="checks" id="json-options">
+              <legend>JSON</legend>
+              <label><input type="checkbox" id="pretty" checked> Indent</label>
+              <label><input type="checkbox" id="rename-headers"> Rename empty and repeated column names</label>
+            </fieldset>
+            <fieldset class="checks" id="csv-options" hidden>
+              <legend>CSV / TSV</legend>
+              <label><input type="checkbox" id="formula-safe"> Spreadsheet-safe: prefix <code>'</code> to cells starting with = + - @</label>
+              <label><input type="checkbox" id="always-quote"> Quote every field</label>
+              <label><input type="checkbox" id="crlf"> Windows line endings (CRLF)</label>
+              <label><input type="checkbox" id="bom"> Add a UTF-8 byte order mark (for Excel)</label>
+            </fieldset>
+            <div class="actions"><button type="submit" class="primary">Open <span aria-hidden="true">→</span></button><button type="button" class="cancel" id="cancel" hidden>Cancel</button></div>
+            <p class="hint">The file must be UTF-8; convert other encodings with <a href="../encoding-convert/">Convert encoding</a> first. JSON values stay text. Spreadsheet-safe export changes the data and protects only against common formula prefixes, not every application.</p>
+          </form>
+        </div>
+        <div class="card result-card">
+          <div class="card-head"><h2>Result</h2><button class="link-button" id="copy" type="button" hidden>Copy</button></div>
+          <div id="result" class="results" aria-live="polite"><div class="empty"><span class="empty-icon">CSV</span><strong>The table appears here</strong><p>Choose a CSV file and its delimiter.</p></div></div>
+        </div>
+      </div>
+    </section>
+    <footer>geenii-toolkit <span>csv@0.1.0</span> <span>•</span> Rust + WebAssembly <span>•</span> No uploads</footer>
+  </main>
+</body>
+</html>

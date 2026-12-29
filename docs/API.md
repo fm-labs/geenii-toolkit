@@ -179,6 +179,26 @@ Returns `{mediaType, base64, bytes}`. Follows the WHATWG fetch rules: the scheme
 
 CLI: `toolkit base64 encode FILE [--url-safe] [--no-padding] [--wrap N]`, `decode FILE [--alphabet any|standard|url-safe] [--padding optional|required|forbidden] [--strict-whitespace]`, `data-url FILE [--media-type TYPE]`, `parse-data-url FILE [--json]`; all take `-o OUT` (default stdout, never overwrites). Decoded bytes are written raw.
 
+## csv@0.1.0
+
+CSV/TSV (RFC 4180 quoting: a quote inside a quoted field is doubled) via the `csv` crate. Input is UTF-8 bytes, at most 16 MiB, 1,000,000 data records and 10,000 fields per record (`limit-exceeded`). Invalid UTF-8 is `malformed-data` at the first bad byte (convert other encodings with the `encoding` module first). A leading UTF-8 BOM is skipped and reported; empty lines are skipped. Nothing is sniffed: the caller chooses the dialect. Error offsets are byte offsets in the input (BOM included); messages name the record and its line.
+
+`read-options` (every operation): `delimiter` and `quote` are one ASCII byte each (1–127, not CR or LF, not equal; otherwise `invalid-input`); `hasHeader` (the first record holds column names); `flexible` (accept records whose field count differs from the first record's; otherwise such a record is `malformed-data`). A quoted field that is never closed would run to the end of the input: `preview`, `toJson` and `convert` reject it (`malformed-data` at its opening quote), `inspect` warns.
+
+`inspect(input, options) -> result<table-info, toolkit-error>`
+`{bom, headers, rows, columns, minColumns, raggedRows, formulaCells, columnStats, warnings}`. `rows` excludes the header; `columns`/`minColumns` are the most/fewest fields of any record; `columnStats[i]` is `{name, filled, maxLength, samples}` (non-empty values, longest value in characters, up to 3 distinct values cut to 100 characters). Warnings (at most 20): empty or repeated header names, ragged rows, an unclosed quote, formula-like cells. Always tolerant of ragged rows.
+
+`preview(input, options, start, maxRows) -> result<table-page, toolkit-error>`
+`{headers, start, total, rows: [{index, line, fields}]}`: data rows `start .. start+maxRows` (`maxRows` 1–500), `index` 0-based without the header, `line` 1-based start line. A `start` past the end gives no rows.
+
+`to-json(input, options, json) -> result<string, toolkit-error>`
+Without a header: `[["a","b"],…]`. With one: `[{"<header>": "<value>",…},…]`, keys in column order. Values are always strings; a (flexible) row shorter than the header gets `null` for the missing columns, a longer row is `malformed-data`. `json.headerNames`: `reject` (an empty or repeated header name is `malformed-data`) or `rename` (empty → `column_<n>`, repeated → `<name>_2`, `<name>_3`, … skipping names already taken). `json.pretty`: two-space indentation, one line per array row or object member. No trailing newline. Output at most 64 MiB.
+
+`convert(input, options, output) -> result<list<u8>, toolkit-error>`
+Rewrites every record, the header too. `output`: `delimiter` (1–127, not CR, LF or `"`), `quoteStyle` `necessary` | `always`, `lineEnding` `lf` | `crlf` (after every record), `formulaSafe`, `writeBom`. The output quote is always `"`. `formulaSafe` prefixes `'` to cells starting with `=`, `+`, `-`, `@`, tab or CR unless they are plain decimal numbers (`-5`, `+1.5`), so common spreadsheet apps show them as text; it changes the data and is not a guarantee for every application. Output is deterministic, at most 64 MiB.
+
+CLI: `toolkit csv inspect|preview|to-json|convert FILE` with `-d/--delimiter` (a character or `comma`, `semicolon`, `tab`, `pipe`, `space`), `--quote`, `--no-header`, `--flexible`; `preview [--start N] [--rows N]` and `inspect` print JSON; `to-json [--pretty] [--rename-headers] [-o OUT]`; `convert [--to-delimiter D] [--always-quote] [--crlf] [--formula-safe] [--bom] [-o OUT]`.
+
 ## pdf@0.2.0
 
 Page count, splitting and merging (0.2.0 added `merge`), built on `lopdf` 0.48 (no default features: no threads, no system clock). Input at most 16 MiB; a document with more than 20,000 objects is `limit-exceeded`, and so is a compressed object or cross-reference stream that expands beyond 64 MiB while loading. Input without `%PDF-` in its first 1024 bytes is `unsupported-format`; a file that cannot be parsed, or has no pages, is `malformed-data`. Encrypted PDFs (even ones that open without a password) are `encrypted`: there is no password support. Nothing is rendered and no PDF scripts run.
@@ -218,4 +238,4 @@ Results go to stdout; diagnostics and warnings (e.g. replacement counts) go to s
 
 ## Versioning
 
-text, inspect and image are at 0.2.0 (0.2.0 changed their error type: a breaking change, so they got a new version and deployment folder); markdown is at 0.2.0 (added `toc`); pdf is at 0.2.0 (added `merge`); the other modules (including base64) are at 0.1.0. Each module's version must agree in four places: `catalog.js`, the WIT `package` line, the crate's Cargo version and `VERSION` in `hosts/cli/src/modules/<module>.rs`. `pnpm run build` refuses to build when they differ (`scripts/versions.mjs`), and `tests/host.test.mjs` checks the same. An exported interface change requires coordinated WIT, host and guest updates, a new semver version and release path. Do not mutate a published immutable release.
+text, inspect and image are at 0.2.0 (0.2.0 changed their error type: a breaking change, so they got a new version and deployment folder); markdown is at 0.2.0 (added `toc`); pdf is at 0.2.0 (added `merge`); the other modules (including base64 and csv) are at 0.1.0. Each module's version must agree in four places: `catalog.js`, the WIT `package` line, the crate's Cargo version and `VERSION` in `hosts/cli/src/modules/<module>.rs`. `pnpm run build` refuses to build when they differ (`scripts/versions.mjs`), and `tests/host.test.mjs` checks the same. An exported interface change requires coordinated WIT, host and guest updates, a new semver version and release path. Do not mutate a published immutable release.

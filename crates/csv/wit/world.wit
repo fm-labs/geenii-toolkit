@@ -1,0 +1,127 @@
+package toolkit:csv@0.1.0;
+
+world csv {
+    export api: interface {
+        // Shared toolkit error shape (identical in every M1+ world; no import).
+        enum error-code {
+            invalid-input,
+            unsupported-format,
+            unsupported-operation,
+            limit-exceeded,
+            malformed-data,
+            integrity-error,
+            encrypted,
+            not-found,
+            internal-error,
+        }
+        record toolkit-error {
+            code: error-code,
+            message: string,
+            offset: option<u32>,
+        }
+
+        /// How the input is parsed (RFC 4180: quotes inside quoted fields are doubled).
+        /// `delimiter` and `quote` are one ASCII byte each: not NUL, CR or LF, and not equal.
+        record read-options {
+            delimiter: u8,
+            quote: u8,
+            /// The first record holds column names.
+            has-header: bool,
+            /// Accept records whose field count differs from the first record
+            /// (otherwise such a record is malformed-data). inspect always accepts them.
+            flexible: bool,
+        }
+
+        record column-info {
+            /// Header name ("" without a header).
+            name: string,
+            /// Data rows with a non-empty value in this column.
+            filled: u32,
+            /// Longest value, in Unicode scalar values.
+            max-length: u32,
+            /// Up to 3 distinct non-empty values, each cut to 100 characters.
+            samples: list<string>,
+        }
+        record table-info {
+            /// The input started with a UTF-8 byte order mark (it is never part of a field).
+            bom: bool,
+            /// Empty without a header.
+            headers: list<string>,
+            /// Data records (not counting the header).
+            rows: u32,
+            /// Most and fewest fields in any record (0 for empty input).
+            columns: u32,
+            min-columns: u32,
+            /// Data records whose field count differs from the first record's.
+            ragged-rows: u32,
+            /// Data cells starting with "=", "+", "-", "@", tab or CR that are not plain numbers.
+            formula-cells: u32,
+            column-stats: list<column-info>,
+            /// Duplicate or empty header names, ragged rows, an unclosed quote, formula-like cells.
+            warnings: list<string>,
+        }
+        record row {
+            /// 0-based data-row index (the header is not counted).
+            index: u32,
+            /// 1-based line on which the record starts.
+            line: u32,
+            fields: list<string>,
+        }
+        record table-page {
+            headers: list<string>,
+            start: u32,
+            /// All data rows in the input.
+            total: u32,
+            rows: list<row>,
+        }
+
+        /// What to-json does with empty or repeated header names.
+        /// rename: empty -> "column_<n>" (1-based), repeated -> "<name>_2", "<name>_3", ...
+        enum header-names {
+            reject,
+            rename,
+        }
+        record json-options {
+            /// Two-space indentation (one line per array row / per object member).
+            pretty: bool,
+            header-names: header-names,
+        }
+
+        enum quote-style {
+            /// Only fields containing the delimiter, a quote, CR or LF (and a lone empty field).
+            necessary,
+            always,
+        }
+        enum line-ending {
+            lf,
+            crlf,
+        }
+        record write-options {
+            /// One ASCII byte, not NUL, CR, LF or '"' (the output quote character).
+            delimiter: u8,
+            quote-style: quote-style,
+            line-ending: line-ending,
+            /// Prefix "'" to cells starting with "=", "+", "-", "@", tab or CR that are not plain
+            /// numbers, so common spreadsheet apps show them as text instead of running them as
+            /// formulas. This changes the data and is not a guarantee for every application.
+            formula-safe: bool,
+            /// Start the output with a UTF-8 byte order mark (helps some spreadsheet apps).
+            write-bom: bool,
+        }
+
+        /// Input: UTF-8 (invalid UTF-8 is malformed-data at the first bad byte), at most 16 MiB,
+        /// 1,000,000 data records, 10,000 fields per record. A leading UTF-8 BOM is skipped.
+        /// Empty lines are skipped. Error offsets are byte offsets in the input.
+        inspect: func(input: list<u8>, options: read-options) -> result<table-info, toolkit-error>;
+        /// Rows start .. start + max-rows (max-rows 1..=500). An unclosed quote is malformed-data.
+        preview: func(input: list<u8>, options: read-options, start: u32, max-rows: u32) -> result<table-page, toolkit-error>;
+        /// Without a header: an array of arrays of strings. With one: an array of objects keyed
+        /// by header name in column order; values are strings, null where a (flexible) row is
+        /// shorter than the header; a row longer than the header is malformed-data.
+        /// Output at most 64 MiB.
+        to-json: func(input: list<u8>, options: read-options, json: json-options) -> result<string, toolkit-error>;
+        /// Rewrites every record (the header too) with new delimiter, quoting and line endings.
+        /// Output at most 64 MiB.
+        convert: func(input: list<u8>, options: read-options, output: write-options) -> result<list<u8>, toolkit-error>;
+    }
+}

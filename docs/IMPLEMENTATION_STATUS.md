@@ -25,6 +25,17 @@ New module `crates/pdf` (`toolkit:pdf@0.1.0`), CLI `toolkit pdf page-count|split
 - **Metrics.** Node workload: split a generated 200-page PDF into 200 files, ≈6 ms warm, 16 ms first run, 61 MiB peak RSS. CLI workload: `pdf page-count`.
 - **Not covered.** No MCP tool for pdf yet. No password support, no repair of broken files beyond lopdf's lenient loading, no bookmark rewriting for parts.
 
+## csv@0.1.0: `csv-convert` tool (2026-12-29)
+
+New module `crates/csv` (`toolkit:csv@0.1.0`, plan item M2.2 `data-csv`, named `csv` like the other modules) and microapp `apps/csv-convert/` ("CSV viewer & converter" on the start page).
+
+- **Contract.** `inspect`, `preview(start, maxRows ≤ 500)`, `to-json`, `convert` (see docs/API.md). Limits in `toolkit-common`: `CSV_MAX_INPUT` 16 MiB, `CSV_MAX_OUTPUT` 64 MiB, `CSV_MAX_ROWS` 1,000,000 (the plan's starter policy says 100k rows for full transformations; 1M is still bounded by the 16 MiB input and 64 MiB output caps and lets ordinary large exports through), `CSV_MAX_COLUMNS` 10,000, `CSV_MAX_PREVIEW` 500.
+- **Decisions.** `csv` 1.4 reads every record with `flexible(true)`; width strictness, header handling, UTF-8 validation (whole input up front, exact offset) and BOM handling are done by the module so errors carry record, line and byte offset. csv-core silently accepts an unclosed quote; the module replays the quoting rules over the last record to detect it. csv-core reports a record's position before skipped empty lines; the module steps over them. JSON is written by hand (no serde_json) to keep header order and bound output while writing. No dialect sniffing. Formula-safe export exempts plain decimal numbers so negative numbers stay numbers.
+- **CLI.** `toolkit csv inspect|preview|to-json|convert`.
+- **Microapp.** File or sample → summary, warnings, 50-row pages (Previous/Next re-query the guest; the bytes are kept, not transferred), and an optional JSON / CSV / CSV (semicolon) / TSV download. Missing cells of short rows are shaded.
+- **Tests.** Rust unit tests (quoting, BOM, ragged rows, headers, invalid UTF-8, unclosed quotes, formula-safe, options, paging and line numbers, a 8 MiB single field, row/column/input/output limits); `tests/components.test.mjs`; `tests/cli.test.mjs`; `tests/browser.test.mjs` (launcher list, downloads, three pages, ragged-row error offset); metrics workload. All run and passing: `cargo fmt --check`, `cargo clippy --workspace --all-targets -D warnings` (+ wasm32 for `toolkit-csv`), `cargo test --workspace`, `pnpm run test:host|test:wasm|test:cli|test:browser`, `pnpm run metrics` (csv: 112 KiB core wasm; toJson of 4 MiB ≈ 21 ms warm).
+- **Not covered.** No MCP tool for csv yet (`csv_to_json` in mcp-implementation-plan.md); no schema-typed JSON values.
+
 ## base64@0.1.0: `file-base64` tool (2026-12-29)
 
 New module `crates/base64` (`toolkit:base64@0.1.0`) and microapp `apps/file-base64/` ("File ⇄ Base64" on the start page). The next TODO item (`text-base64`) can reuse the same module: text is UTF-8 bytes to `encode` / from `decode`.

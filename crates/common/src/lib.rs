@@ -26,6 +26,15 @@ pub const MARKDOWN_MAX_ITEMS: usize = 2_000;
 /// Base64 input (bytes to encode, or text to decode) and produced output.
 pub const BASE64_MAX_INPUT: usize = 48 * 1024 * 1024;
 pub const BASE64_MAX_OUTPUT: usize = 64 * 1024 * 1024;
+/// CSV input (UTF-8 text) and produced output (JSON text or CSV bytes).
+pub const CSV_MAX_INPUT: usize = 16 * 1024 * 1024;
+pub const CSV_MAX_OUTPUT: usize = 64 * 1024 * 1024;
+/// Data records (the header record does not count).
+pub const CSV_MAX_ROWS: usize = 1_000_000;
+/// Fields in any one record.
+pub const CSV_MAX_COLUMNS: usize = 10_000;
+/// Rows returned by one preview call.
+pub const CSV_MAX_PREVIEW: u32 = 500;
 pub const PDF_MAX_INPUT: usize = 16 * 1024 * 1024;
 /// All parts produced by one split, together.
 pub const PDF_MAX_OUTPUT: usize = 64 * 1024 * 1024;

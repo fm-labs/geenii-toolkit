@@ -1,6 +1,7 @@
 //! One file per component: WIT bindings, version, subcommands and result mapping.
 //! Each `VERSION` must equal the catalog (apps/sdk/catalog.js); scripts/versions.mjs checks it.
 pub mod base64;
+pub mod csv;
 pub mod diff;
 pub mod encoding;
 pub mod hash;

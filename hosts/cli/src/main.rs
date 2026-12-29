@@ -69,6 +69,11 @@ enum Command {
         #[command(subcommand)]
         command: modules::base64::Cmd,
     },
+    /// CSV/TSV inspection, preview, JSON export and re-delimiting.
+    Csv {
+        #[command(subcommand)]
+        command: modules::csv::Cmd,
+    },
     /// PDF page count, splitting into page ranges and merging.
     Pdf {
         #[command(subcommand)]
@@ -91,6 +96,7 @@ fn run(args: Args) -> anyhow::Result<host::Exit> {
         Command::Regex { command } => modules::regex::run(&root, command),
         Command::Markdown { command } => modules::markdown::run(&root, command),
         Command::Base64 { command } => modules::base64::run(&root, command),
+        Command::Csv { command } => modules::csv::run(&root, command),
         Command::Pdf { command } => modules::pdf::run(&root, command),
     }
 }

@@ -34,6 +34,7 @@ const HASH_ALGORITHMS = ["sha256", "sha512", "blake3"];
 const DIFF_ALGORITHMS = ["myers", "patience", "histogram"];
 const REGEX_FLAGS = record("flags", [bool("caseInsensitive"), bool("multiLine"), bool("dotMatchesNewLine")]);
 const DECODE_OPTIONS = record("options", [oneOf("policy", ["strict", "replace"]), oneOf("bom", ["sniff", "remove", "keep"])]);
+const CSV_READ = record("options", [int("delimiter", 1, 127), int("quote", 1, 127), bool("hasHeader"), bool("flexible")]);
 const ENCODE_OPTIONS = record("options", [oneOf("policy", ["strict", "question-mark", "html-reference"]), bool("writeBom")]);
 
 function deepFreeze(value) {
@@ -109,6 +110,18 @@ export const MODULES = deepFreeze({
       ])],
       encodeDataUrl: [bytes("input"), text("mediaType")],
       decodeDataUrl: [text("input")],
+    },
+  },
+  csv: {
+    version: "0.1.0", status: "stable", maxBytes: 16 * MiB,
+    operations: {
+      inspect: [bytes("input"), CSV_READ],
+      preview: [bytes("input"), CSV_READ, int("start", 0, 4294967295), int("maxRows", 1, 500)],
+      toJson: [bytes("input"), CSV_READ, record("json", [bool("pretty"), oneOf("headerNames", ["reject", "rename"])])],
+      convert: [bytes("input"), CSV_READ, record("output", [
+        int("delimiter", 1, 127), oneOf("quoteStyle", ["necessary", "always"]), oneOf("lineEnding", ["lf", "crlf"]),
+        bool("formulaSafe"), bool("writeBom"),
+      ])],
     },
   },
   markdown: {

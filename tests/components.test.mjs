@@ -210,6 +210,47 @@ test("base64 component: RFC 4648 vectors, options, data URLs, structured errors,
   assert.deepEqual(b.decodeDataUrl("data:,a%20b"), { mediaType: "text/plain;charset=US-ASCII", base64: false, bytes: utf8("a b") });
   assert.equal(guestError(() => b.decodeDataUrl("https://example.com/")).code, "invalid-input");
 });
+test("csv component: quoting, headers, ragged rows, BOM, formula-safe export, structured errors", async () => {
+  const c = await api("csv");
+  const R = { delimiter: 44, quote: 34, hasHeader: true, flexible: false };
+  const J = { pretty: false, headerNames: "reject" };
+  const W = { delimiter: 44, quoteStyle: "necessary", lineEnding: "lf", formulaSafe: false, writeBom: false };
+  const sample = new Uint8Array(await readFile(new URL("../examples/sample.csv", import.meta.url)));
+  const info = c.inspect(sample, R);
+  assert.deepEqual(info.headers, ["id", "name", "city", "note"]);
+  assert.deepEqual([info.rows, info.columns, info.minColumns, info.raggedRows, info.formulaCells, info.bom], [4, 4, 4, 0, 1, false]);
+  assert.deepEqual(info.columnStats[2], { name: "city", filled: 4, maxLength: 8, samples: ["London", "New York", "Wilmslow"] });
+  assert.equal(info.warnings.length, 1);
+  const rows = JSON.parse(c.toJson(sample, R, J));
+  assert.deepEqual(rows[1], { id: "2", name: "Grace Hopper", city: "New York", note: 'Said "It\'s easier to ask forgiveness"' });
+  assert.equal(rows[2].note, "Two\nlines");
+  // Output is deterministic and round-trips through convert.
+  assert.equal(Buffer.from(c.convert(sample, R, W)).toString(), Buffer.from(sample).toString().replace('"New York"', "New York"));
+  const page = c.preview(sample, R, 2, 5);
+  assert.deepEqual([page.total, page.start, page.rows.length], [4, 2, 2]);
+  assert.deepEqual(page.rows[0], { index: 2, line: 4, fields: ["3", "Alan Turing", "Wilmslow", "Two\nlines"] });
+  assert.equal(page.rows[1].line, 6);
+  // No header: arrays; BOM skipped; pretty output.
+  assert.equal(c.toJson(utf8("\uFEFFa;b\n1;2"), { ...R, delimiter: 59, hasHeader: false }, { pretty: true, headerNames: "reject" }), '[\n  ["a", "b"],\n  ["1", "2"]\n]');
+  assert.equal(c.inspect(utf8("\uFEFFa\n1"), R).bom, true);
+  // Duplicate headers: rejected or renamed.
+  assert.deepEqual(guestError(() => c.toJson(utf8("a,a\n1,2"), R, J)), { code: "malformed-data", message: 'Column 2 repeats the name "a"; rename empty and repeated names to convert', offset: 0 });
+  assert.equal(c.toJson(utf8("a,a,\n1,2,3"), R, { ...J, headerNames: "rename" }), '[{"a":"1","a_2":"2","column_3":"3"}]');
+  // Ragged rows: error with byte offset unless flexible.
+  assert.deepEqual(guestError(() => c.preview(utf8("a,b\n1\n"), R, 0, 10)), {
+    code: "malformed-data", message: "Record 2 (line 2) has 1 fields but the first record has 2; allow ragged rows (flexible) to accept it", offset: 4,
+  });
+  assert.equal(c.toJson(utf8("a,b\n1\n"), { ...R, flexible: true }, J), '[{"a":"1","b":null}]');
+  // Formula-safe export and TSV.
+  assert.equal(Buffer.from(c.convert(sample, R, { ...W, delimiter: 9, formulaSafe: true, lineEnding: "crlf" })).toString().split("\r\n")[4], "4\tKatherine Johnson\tHampton\t'=1+1");
+  assert.deepEqual([...c.convert(utf8("a"), R, { ...W, writeBom: true })], [0xef, 0xbb, 0xbf, 97, 10]);
+  // Errors: invalid UTF-8 (offset), unclosed quote, options, limits.
+  assert.deepEqual(guestError(() => c.inspect(new Uint8Array([97, 44, 0xc3, 0x28]), R)), { code: "malformed-data", message: "The input is not valid UTF-8; convert it from its encoding to UTF-8 first", offset: 2 });
+  assert.equal(guestError(() => c.toJson(utf8('a\n"open\n'), R, J)).offset, 2);
+  assert.equal(guestError(() => c.inspect(utf8("a"), { ...R, quote: 44 })).code, "invalid-input");
+  assert.equal(guestError(() => c.convert(utf8("a"), R, { ...W, delimiter: 10 })).code, "invalid-input");
+  assert.equal(guestError(() => c.inspect(new Uint8Array(16 * 1024 * 1024 + 1), R)).code, "limit-exceeded");
+});
 test("pdf component: page count, split by ranges and every N, structured errors", async () => {
   const p = await api("pdf");
   const pdf = new Uint8Array(await readFile(new URL("../examples/sample.pdf", import.meta.url)));
