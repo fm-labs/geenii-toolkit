@@ -4,6 +4,17 @@ Running work log for the expansion roadmap in `expansion-plan.md`. Newest milest
 
 ---
 
+## After M1 — markdown@0.2.0: table of contents (`markdown-toc`) (2026-12-29)
+
+New operation `markdown.toc(input, {minLevel, maxLevel})` and a new microapp `apps/markdown-toc/` ("Table of contents" on the start page). Adding an export changes the WIT world, so markdown moved to **0.2.0** (`modules/markdown/0.2.0/`); `text-markdown/` uses the same module and now shows `markdown@0.2.0`.
+
+- **Contract.** WIT has no recursive types, so the tree is a flat `list<toc-entry>` in document order with `depth` and `parent` (index of the nearest earlier entry with a lower level). Also returned: the tree as a nested Markdown link list, and `truncated` (2,000-entry cap). The result record is named `table-of-contents` because a record may not share the name `toc` with the function.
+- **Anchors.** github-slugger rules, including its duplicate counter (`# a`, `# a-1`, `# a` → `a`, `a-1`, `a-2`). Headings outside the level range still reserve anchors so links match GitHub. Combining marks are kept using `unicode_normalization::char::is_combining_mark` (unicode-normalization is already a workspace dependency); Rust's `to_lowercase` / `is_alphanumeric` stand in for JS `toLowerCase` / `\p{L}\p{N}`. Image alt text is not part of the heading text (GitHub uses the rendered text content). Link text in the Markdown output has ASCII punctuation backslash-escaped.
+- **CLI.** `toolkit markdown toc FILE [--min-level N] [--max-level N] [--json] [-o OUT]`: Markdown list by default, JSON entries with `--json`; levels outside 1–6 are a usage error (exit 2), min > max is `invalid-input` (exit 4).
+- **Tests.** Rust: tree/anchors/Markdown on a mixed document (ATX, setext, code fence, duplicates, inline code, image, non-ASCII), level range, slugger counter, Devanagari and combining marks, invalid levels, the 2,000 cap, pathological inputs. Components (Node/Jco), CLI (Markdown and JSON output, exit codes 2 and 4), browser (tree, anchors, level change, range error) in Chromium and Firefox.
+- **Results.** `rm -rf dist && pnpm run build` OK; clippy `-D warnings` clean natively and on wasm32; `cargo test --workspace` OK; check:js OK; test:host 9, test:wasm 10, test:cli 12, test:browser 22 (Chromium + Firefox) pass.
+- **Size.** markdown.wasm 295.7 KiB → 335.7 KiB (343,781 B). About 15 KiB is the combining-mark table (measured by building without it); the rest is the TOC code and Unicode lowercase/alphanumeric tables.
+
 ## After M1 — text, inspect and image 0.2.0 with structured errors (2026-12-29)
 
 The three starter modules now return `result<T, toolkit-error>` like the M1 modules. That changes their WIT contract, so each got a new version: **text@0.2.0, inspect@0.2.0, image@0.2.0** (new deployment folders `modules/<name>/0.2.0/`; 0.1.0 artifacts are not modified). The other five modules stay at 0.1.0.
@@ -40,7 +51,7 @@ Done as two parts, as recommended in the M0 evaluation: **M1a** shared plumbing 
 | diff@0.1.0 | similar 3.3.0 (no default features) | compare (line/word runs with byte ranges), unified | 247.7 KiB | `text-diff/` |
 | encoding@0.1.0 | encoding_rs 0.8.44 | decode, encode (incl. UTF-16 output), transcode, inspect-bom, list-encodings | 254.1 KiB | `encoding-convert/` |
 | regex@0.1.0 | regex 1.13.2 (`std`, `unicode`; no `perf*`) | find, replace | 691.8 KiB | `text-regex/` |
-| markdown@0.1.0 | pulldown-cmark 0.13.6 (`html` only) | analyze, to-html | 295.7 KiB | `text-markdown/` |
+| markdown@0.1.0 | pulldown-cmark 0.13.6 (`html` only) | analyze, to-html | 295.7 KiB | `text-markdown/` (since 0.2.0 also `toc`, 335.7 KiB, `markdown-toc/`) |
 
 All components have no imports. Sizes are after the reproducibility change below, which also made text (234.0 KiB), inspect (66.4 KiB) and image (678.7 KiB) about 10% smaller than in M0.
 

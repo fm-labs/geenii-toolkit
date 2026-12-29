@@ -4,7 +4,7 @@ The authoritative language-independent contracts are in each crate's `wit/world.
 
 WIT types map to ordinary JS values: `list<u8>` → Uint8Array, string → string, u32/u8 → number, enum → string, records → objects with camelCase field names. A function returning WIT `result<T, E>` returns T on success and throws on error in Jco (the thrown error's `payload` is E); `option<T>` is `undefined` when absent. In Rust it yields a nested runtime result and guest result.
 
-Modules: [text](#text020), [inspect](#inspect020), [image](#image020), [hash](#hash010), [diff](#diff010), [encoding](#encoding010), [regex](#regex010), [markdown](#markdown010). Also: [errors](#errors), [CLI exit codes](#cli-exit-codes), [versioning](#versioning).
+Modules: [text](#text020), [inspect](#inspect020), [image](#image020), [hash](#hash010), [diff](#diff010), [encoding](#encoding010), [regex](#regex010), [markdown](#markdown020). Also: [errors](#errors), [CLI exit codes](#cli-exit-codes), [versioning](#versioning).
 
 ## Errors
 
@@ -135,7 +135,7 @@ Returns `{matches, total, truncated, groups}`. Each match is `{start, end, text,
 `replace(input, pattern, flags, replacement, options) -> result<replace-result, toolkit-error>`
 Options: `mode` `expand` (`$1`, `${name}`, `$$`; note `$1a` means the group named `1a`, write `${1}a`) | `literal`; `maxReplacements` (0 = all). Returns `{text, replacements}`.
 
-## markdown@0.1.0
+## markdown@0.2.0
 
 CommonMark via [pulldown-cmark](https://github.com/pulldown-cmark/pulldown-cmark), plus the GitHub extensions tables, strikethrough, task lists and footnotes. Input at most 4 MiB.
 
@@ -150,6 +150,16 @@ Options: `rawHtml` `escape` (raw HTML is shown as text) | `drop`; `gfm` (the ext
 - heading attributes (`{#id .class}`) are not enabled, so the input cannot set ids or classes, and table column alignment is not rendered, so the output has no `style` attributes and needs no `'unsafe-inline'`.
 
 Still treat it as untrusted content: show it in a sandboxed frame, as the Markdown microapp does (`<iframe sandbox="" srcdoc=…>`).
+
+`toc(input, options) -> result<table-of-contents, toolkit-error>` (new in 0.2.0)
+Options: `minLevel`, `maxLevel` (1–6, `minLevel` ≤ `maxLevel`, else `invalid-input`). Returns `{entries, markdown, truncated}`. Each entry is `{level, text, anchor, line, depth, parent}`, in document order:
+
+- `text` is the heading's plain text (emphasis, links and inline code flattened; images and raw HTML left out); headings inside code blocks are not headings;
+- `anchor` follows GitHub's rules (github-slugger): lowercase, keep letters, combining marks, digits, `_`, `-` and spaces, then each space becomes `-`; repeats get `-1`, `-2`, …. Every heading reserves its anchor, also those outside the level range, so anchors match the rendered page on GitHub;
+- `depth` is 0 for top-level entries; `parent` is the index in `entries` of the nearest earlier entry with a lower level (skipped levels nest directly, e.g. H4 under H2);
+- `markdown` is the tree as a nested list of `[text](#anchor)` links, two spaces of indent per depth, with ASCII punctuation in the text backslash-escaped.
+
+At most 2,000 entries (`truncated: true`). This toolkit's own HTML output has no heading ids, so the anchors are for pages rendered elsewhere (GitHub, GitLab-compatible renderers, static site generators that use the same rule).
 
 ## CLI exit codes
 
@@ -167,4 +177,4 @@ Results go to stdout; diagnostics and warnings (e.g. replacement counts) go to s
 
 ## Versioning
 
-text, inspect and image are at 0.2.0 (0.2.0 changed their error type: a breaking change, so they got a new version and deployment folder); the other modules are at 0.1.0. Each module's version must agree in four places: `catalog.js`, the WIT `package` line, the crate's Cargo version and `VERSION` in `hosts/cli/src/modules/<module>.rs`. `pnpm run build` refuses to build when they differ (`scripts/versions.mjs`), and `tests/host.test.mjs` checks the same. An exported interface change requires coordinated WIT, host and guest updates, a new semver version and release path. Do not mutate a published immutable release.
+text, inspect and image are at 0.2.0 (0.2.0 changed their error type: a breaking change, so they got a new version and deployment folder); markdown is at 0.2.0 (added `toc`); the other modules are at 0.1.0. Each module's version must agree in four places: `catalog.js`, the WIT `package` line, the crate's Cargo version and `VERSION` in `hosts/cli/src/modules/<module>.rs`. `pnpm run build` refuses to build when they differ (`scripts/versions.mjs`), and `tests/host.test.mjs` checks the same. An exported interface change requires coordinated WIT, host and guest updates, a new semver version and release path. Do not mutate a published immutable release.

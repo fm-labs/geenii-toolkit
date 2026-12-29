@@ -13,7 +13,7 @@ This is a local-first processing toolkit and a starter template for a Rust/WebAs
 - **diff**: line/word comparison and unified diffs (M1).
 - **encoding**: WHATWG character-encoding decode/encode/transcode (M1).
 - **regex**: linear-time regular-expression find and replace (M1).
-- **markdown**: Markdown analysis and safe HTML rendering (M1).
+- **markdown**: Markdown analysis, safe HTML rendering (M1) and a table of contents with GitHub-style anchors (0.2.0).
 
 Each library compiles into its own **WebAssembly Component** with a versioned WIT contract. Two hosts consume the same canonical components:
 

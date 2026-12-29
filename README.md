@@ -12,6 +12,7 @@ A set of small, private browser tools for text, files and images: analyze, compa
 | Resize image | `/image-resize/` | Resizes an image to an exact width and height and saves it as PNG, JPEG or WebP |
 | Compare texts | `/text-diff/` | Shows the differences between two texts line by line or word by word, or as a unified diff (patch) to download |
 | Markdown preview | `/text-markdown/` | Renders Markdown safely (no scripts or raw HTML), shows the outline and finds links with missing references |
+| Table of contents | `/markdown-toc/` | Builds a nested table of contents from a Markdown page's headings, with GitHub-style anchor links, ready to copy |
 | Find & replace | `/text-regex/` | Searches text with regular expressions, highlights matches and capture groups, and replaces with `$1` / `${name}` |
 | Convert encoding | `/encoding-convert/` | Reads a file saved in a legacy encoding (Windows-1252, Shift_JIS, UTF-16, …) and saves it as UTF-8 or another encoding |
 | File checksum | `/hash-checksum/` | Computes SHA-256, SHA-512 and BLAKE3 checksums of a file and checks one against an expected value |
@@ -90,6 +91,7 @@ toolkit encoding transcode legacy.txt --from windows-1252 --to utf-8 -o fixed.tx
 toolkit regex replace notes.txt -p '(\d{4})-(\d{2})-(\d{2})' -r '$3.$2.$1'
 toolkit markdown analyze README.md
 toolkit markdown html README.md -o readme.html
+toolkit markdown toc README.md --max-level 3
 ```
 
 Run `toolkit --help` for all commands and options.

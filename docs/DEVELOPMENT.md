@@ -97,6 +97,7 @@ mkdir -p out
 ./target/release/toolkit encoding bom out/sample-utf16.txt
 ./target/release/toolkit regex find examples/sample.txt -p '\p{Lu}\w+' --max-matches 5
 ./target/release/toolkit markdown html README.md -o out/readme.html
+./target/release/toolkit markdown toc README.md --min-level 2 --json
 ```
 
 Or run without manually locating the executable:
@@ -115,7 +116,7 @@ export TOOLKIT_COMPONENT_DIR="$PWD/dist/components"
 toolkit text analyze examples/sample.txt
 ```
 
-Analysis and inspection commands emit JSON. Normalize, `diff unified`, `regex replace` and `markdown html` emit text; convert, resize, `encoding decode|encode|transcode` write their result to `-o` (stdout by default for the text-like ones; image commands need `-o -` for stdout). Input `-` reads stdin. Output paths are create-new only: remove or rename an old output before rerunning a command. Errors and warnings go to stderr; exit codes are listed in [API.md](API.md#cli-exit-codes).
+Analysis and inspection commands emit JSON. Normalize, `diff unified`, `regex replace`, `markdown html` and `markdown toc` (unless `--json`) emit text; convert, resize, `encoding decode|encode|transcode` write their result to `-o` (stdout by default for the text-like ones; image commands need `-o -` for stdout). Input `-` reads stdin. Output paths are create-new only: remove or rename an old output before rerunning a command. Errors and warnings go to stderr; exit codes are listed in [API.md](API.md#cli-exit-codes).
 
 The CLI sources are split by module: `hosts/cli/src/host.rs` holds the exit-code policy, capped I/O helpers and component loading; `hosts/cli/src/modules/<module>.rs` holds that module's `VERSION`, WIT bindings, subcommands and output mapping.
 
@@ -160,7 +161,7 @@ apps/
                    module-worker.js, errors.js (ToolkitError)
   shared/          shared UI kit (ui.js, image.js, text.js byte-offset helpers, encodings.js),
                    style.css, markdown-preview.css (sandboxed preview frame)
-  text-analyze/ text-normalize/ text-diff/ text-markdown/ text-regex/
+  text-analyze/ text-normalize/ text-diff/ text-markdown/ markdown-toc/ text-regex/
   encoding-convert/ hash-checksum/ image-convert/ image-resize/   microapps: index.html + app.js
 scripts/
   build.mjs        individual guest builds + component packaging + Jco
