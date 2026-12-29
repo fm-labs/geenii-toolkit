@@ -119,6 +119,14 @@ export const MODULES = deepFreeze({
       toc: [text("input"), record("options", [int("minLevel", 1, 6), int("maxLevel", 1, 6)])],
     },
   },
+  pdf: {
+    version: "0.1.0", status: "stable", maxBytes: 16 * MiB,
+    operations: {
+      pageCount: [bytes("input")],
+      split: [bytes("input"), text("ranges")],
+      splitEvery: [bytes("input"), int("pagesPerPart", 1, 4294967295)],
+    },
+  },
   regex: {
     version: "0.1.0", status: "stable", maxBytes: 4 * MiB + 72 * 1024,
     operations: {

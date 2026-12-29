@@ -17,6 +17,7 @@ A set of small, private browser tools for text, files and images: analyze, compa
 | Convert encoding | `/encoding-convert/` | Reads a file saved in a legacy encoding (Windows-1252, Shift_JIS, UTF-16, …) and saves it as UTF-8 or another encoding |
 | File checksum | `/hash-checksum/` | Computes SHA-256, SHA-512 and BLAKE3 checksums of a file and checks one against an expected value |
 | File ⇄ Base64 | `/file-base64/` | Encodes any file as Base64 (standard or URL-safe, optional line breaks) or as a `data:` URL, and decodes Base64 or data URLs back into a file to download |
+| Split PDF | `/pdf-split/` | Splits a PDF into one file per page, per page range (`1-3, 5, 8-`) or per group of N pages, each to download |
 
 The start page (`/`) links to all of them. Each tool has sample input and can cancel a running job. Text tools let you copy the result; file tools take a dropped or picked file and let you download the result.
 
@@ -28,6 +29,7 @@ The start page (`/`) links to all of them. Each tool has sample input and can ca
 | Encoding conversion | 16 MiB file |
 | Checksums | 64 MiB file |
 | Base64 | 48 MiB file or Base64 text; 64 MiB result |
+| PDF | 16 MiB unencrypted file, 20,000 objects; up to 1,000 output files and 64 MiB of output per split |
 | Image input | 32 MiB file, up to 8,192 px per edge and 16 million pixels (source and result) |
 | Image formats | PNG, JPEG, WebP; still images only |
 
@@ -98,6 +100,9 @@ toolkit base64 encode logo.png --wrap 76 -o logo.b64
 toolkit base64 decode logo.b64 -o logo-copy.png
 toolkit base64 data-url logo.png --media-type image/png
 toolkit base64 parse-data-url url.txt -o image.png
+toolkit pdf page-count report.pdf
+toolkit pdf split report.pdf --pages 1-3,4-,7 -d parts/
+toolkit pdf split report.pdf --every 10 --prefix chapter
 ```
 
 Run `toolkit --help` for all commands and options.

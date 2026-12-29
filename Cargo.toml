@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["crates/common", "crates/text", "crates/inspect", "crates/image", "crates/hash", "crates/diff", "crates/encoding", "crates/regex", "crates/markdown", "crates/base64", "hosts/cli"]
-default-members = ["crates/common", "crates/text", "crates/inspect", "crates/image", "crates/hash", "crates/diff", "crates/encoding", "crates/regex", "crates/markdown", "crates/base64"]
+members = ["crates/common", "crates/text", "crates/inspect", "crates/image", "crates/hash", "crates/diff", "crates/encoding", "crates/regex", "crates/markdown", "crates/base64", "crates/pdf", "hosts/cli"]
+default-members = ["crates/common", "crates/text", "crates/inspect", "crates/image", "crates/hash", "crates/diff", "crates/encoding", "crates/regex", "crates/markdown", "crates/base64", "crates/pdf"]
 
 [workspace.package]
 version = "0.1.0"
@@ -30,6 +30,9 @@ regex = { version = "1.13", default-features = false, features = ["std", "unicod
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 blake3 = { version = "1.8", default-features = false, features = ["pure"] }
 image = { version = "=0.25.8", default-features = false, features = ["png", "jpeg", "webp"] }
+# No default features: no "rayon" (threads) and no "chrono-clock" (reads the system clock).
+# getrandom is only used when writing encrypted files, which this toolkit never does.
+lopdf = { version = "0.48", default-features = false }
 serde_json = "1"
 clap = { version = "4.5", features = ["derive"] }
 anyhow = "1"

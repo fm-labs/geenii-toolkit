@@ -84,6 +84,13 @@ try {
       ...(commit ? ["--remap-path-prefix=" + join(sysroot, "lib/rustlib/src/rust") + "=/rustc/" + commit] : []),
     ].join("\x1f"),
   };
+  // getrandom (a lopdf dependency, used only to write encrypted PDFs, which pdf never does)
+  // refuses to compile for wasm32-unknown-unknown without a backend. "unsupported" makes it
+  // return an error instead of importing JS randomness. Only pdf gets the flag, so the other
+  // components stay byte-identical.
+  const EXTRA_CFG = { pdf: ["--cfg", 'getrandom_backend="unsupported"'] };
+  const moduleEnv = name => !EXTRA_CFG[name] ? wasmEnv
+    : { CARGO_ENCODED_RUSTFLAGS: [wasmEnv.CARGO_ENCODED_RUSTFLAGS, ...EXTRA_CFG[name]].join("\x1f") };
   const jco = process.platform === "win32" ? "jco.cmd" : "jco";
   const jcoOpts = { shell: process.platform === "win32" };
   command(jco, ["--version"], jcoOpts);
@@ -102,7 +109,7 @@ try {
     const component = join(componentDir, name + ".wasm");
     const pkg = cratePackage(name);
     const core = join("target", "wasm32-unknown-unknown", "release", pkg.replaceAll("-", "_") + ".wasm");
-    command("cargo", ["build", "--release", "--target", "wasm32-unknown-unknown", "-p", pkg], { env: wasmEnv });
+    command("cargo", ["build", "--release", "--target", "wasm32-unknown-unknown", "-p", pkg], { env: moduleEnv(name) });
     // Stage first; do not destroy a previous working release if Jco fails.
     const stage = join("dist", ".stage-" + name);
     rmSync(stage, { recursive: true, force: true });

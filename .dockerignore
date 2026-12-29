@@ -1,4 +1,6 @@
 # Build happens inside the image; keep host artifacts and editor state out of the context.
+.claude
+.geenii
 .git
 .github
 .idea

@@ -124,3 +124,7 @@ a { color: inherit; }
 /* file-base64 */
 .base64-output { word-break: break-all; font-size: 12px; }
 #b64-input { word-break: break-all; }
+/* pdf-split */
+.pdf-parts { list-style: none; padding: 0; margin: 14px 0 0; }
+.pdf-parts li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; margin: 6px 0; }
+.pdf-part-meta { color: var(--muted); font-size: 12px; }

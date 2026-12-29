@@ -210,6 +210,28 @@ test("base64 component: RFC 4648 vectors, options, data URLs, structured errors,
   assert.deepEqual(b.decodeDataUrl("data:,a%20b"), { mediaType: "text/plain;charset=US-ASCII", base64: false, bytes: utf8("a b") });
   assert.equal(guestError(() => b.decodeDataUrl("https://example.com/")).code, "invalid-input");
 });
+test("pdf component: page count, split by ranges and every N, structured errors", async () => {
+  const p = await api("pdf");
+  const pdf = new Uint8Array(await readFile(new URL("../examples/sample.pdf", import.meta.url)));
+  const latin1 = bytes => Buffer.from(bytes).toString("latin1");
+  const labels = bytes => [...latin1(bytes).matchAll(/\(Page (\d+)\)/g)].map(m => Number(m[1]));
+  assert.equal(p.pageCount(pdf), 3);
+  const parts = p.split(pdf, "2-3, 1");
+  assert.deepEqual(parts.map(x => [x.firstPage, x.lastPage, labels(x.bytes)]), [[2, 3, [2, 3]], [1, 1, [1]]]);
+  for (const part of parts) {
+    assert.equal(latin1(part.bytes.subarray(0, 5)), "%PDF-");
+    assert.equal(p.pageCount(part.bytes), part.lastPage - part.firstPage + 1);
+  }
+  assert.deepEqual(p.split(pdf, "").map(x => labels(x.bytes)), [[1], [2], [3]]);
+  assert.deepEqual(p.splitEvery(pdf, 2).map(x => [x.firstPage, x.lastPage]), [[1, 2], [3, 3]]);
+  assert.deepEqual(guestError(() => p.split(pdf, "1, 4")),
+    { code: "invalid-input", message: "Page 4 does not exist; the document has 3 pages", offset: 3 });
+  assert.equal(guestError(() => p.split(pdf, "3-1")).code, "invalid-input");
+  assert.equal(guestError(() => p.splitEvery(pdf, 0)).code, "invalid-input");
+  assert.equal(guestError(() => p.pageCount(utf8("hello"))).code, "unsupported-format");
+  assert.equal(guestError(() => p.pageCount(utf8("%PDF-1.4\nnothing"))).code, "malformed-data");
+  assert.equal(guestError(() => p.pageCount(new Uint8Array(16 * 1024 * 1024 + 1))).code, "limit-exceeded");
+});
 test("manifest lists every module's actual generated entries", async () => {
   const m = JSON.parse(await readFile(new URL("manifest.json", base), "utf8"));
   for (const [name, { version }] of Object.entries(MODULES)) {

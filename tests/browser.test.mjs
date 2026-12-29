@@ -81,7 +81,7 @@ for (const browserName of BROWSERS) describe(browserName, () => {
   test("launcher links every microapp and loads no module", async () => {
     const s = await open("./");
     const links = await s.page.locator(".launcher a").evaluateAll(as => as.map(a => a.getAttribute("href")));
-    assert.deepEqual(links, ["text-analyze/", "text-normalize/", "image-convert/", "image-resize/", "text-diff/", "text-markdown/", "markdown-toc/", "text-regex/", "encoding-convert/", "hash-checksum/", "file-base64/"]);
+    assert.deepEqual(links, ["text-analyze/", "text-normalize/", "image-convert/", "image-resize/", "text-diff/", "text-markdown/", "markdown-toc/", "text-regex/", "encoding-convert/", "hash-checksum/", "file-base64/", "pdf-split/"]);
     await s.page.waitForLoadState("networkidle");
     assert.deepEqual(s.moduleRequests(), []);
     await s.close();
@@ -386,6 +386,43 @@ for (const browserName of BROWSERS) describe(browserName, () => {
     await page.locator("#result .error", { hasText: "'!'" }).waitFor();
     assert.match(await errorText(page), /\(at byte 8\)$/);
     assertOnlyModule(s, "base64");
+    await s.close();
+  });
+
+  test("pdf-split: one file per page, ranges and groups as downloads; range error position", async () => {
+    const s = await open("pdf-split/");
+    const { page } = s;
+    await page.waitForLoadState("networkidle");
+    assert.deepEqual(s.moduleRequests(), []);
+    await page.locator("#sample").click();
+    await page.locator("#file-name", { hasText: "sample.pdf" }).waitFor();
+    const names = () => page.locator("#result .pdf-parts a.download").allTextContents();
+    await submit(page);
+    await page.locator("#result .pdf-parts a.download").first().waitFor();
+    assert.deepEqual(await names(), ["sample-1.pdf", "sample-2.pdf", "sample-3.pdf"]);
+
+    await page.locator("input[name=mode][value=ranges]").check();
+    await page.locator("#ranges").fill("2-3, 1");
+    await submit(page);
+    await page.locator("#result .pdf-parts a.download", { hasText: "sample-2-3.pdf" }).waitFor();
+    assert.deepEqual(await names(), ["sample-2-3.pdf", "sample-1.pdf"]);
+    const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#result a.download").first().click()]);
+    assert.equal(download.suggestedFilename(), "sample-2-3.pdf");
+    const pdf = await readFile(await download.path(), "latin1");
+    assert.ok(pdf.startsWith("%PDF-") && pdf.includes("(Page 2)") && pdf.includes("(Page 3)") && !pdf.includes("(Page 1)"));
+
+    await page.locator("input[name=mode][value=every]").check();
+    await page.locator("#every").fill("2");
+    await submit(page);
+    await page.locator("#result .pdf-parts a.download", { hasText: "sample-1-2.pdf" }).waitFor();
+    assert.deepEqual(await names(), ["sample-1-2.pdf", "sample-3.pdf"]);
+
+    await page.locator("input[name=mode][value=ranges]").check();
+    await page.locator("#ranges").fill("1, 7");
+    await submit(page);
+    await page.locator("#result .error").waitFor();
+    assert.equal(await errorText(page), "Page 7 does not exist; the document has 3 pages (at byte 3)");
+    assertOnlyModule(s, "pdf");
     await s.close();
   });
 

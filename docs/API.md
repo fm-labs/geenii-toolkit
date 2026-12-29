@@ -179,6 +179,22 @@ Returns `{mediaType, base64, bytes}`. Follows the WHATWG fetch rules: the scheme
 
 CLI: `toolkit base64 encode FILE [--url-safe] [--no-padding] [--wrap N]`, `decode FILE [--alphabet any|standard|url-safe] [--padding optional|required|forbidden] [--strict-whitespace]`, `data-url FILE [--media-type TYPE]`, `parse-data-url FILE [--json]`; all take `-o OUT` (default stdout, never overwrites). Decoded bytes are written raw.
 
+## pdf@0.1.0
+
+Page count and splitting, built on `lopdf` 0.48 (no default features: no threads, no system clock). Input at most 16 MiB; a document with more than 20,000 objects is `limit-exceeded`, and so is a compressed object or cross-reference stream that expands beyond 64 MiB while loading. Input without `%PDF-` in its first 1024 bytes is `unsupported-format`; a file that cannot be parsed, or has no pages, is `malformed-data`. Encrypted PDFs (even ones that open without a password) are `encrypted`: there is no password support. Nothing is rendered and no PDF scripts run.
+
+`page-count(input: list<u8>) -> result<u32, toolkit-error>`
+
+`split(input: list<u8>, ranges: string) -> result<list<part>, toolkit-error>`
+One part per comma-separated item: `3` (one page), `2-5`, `8-` (to the last page), `-4` (from page 1), `-` (all pages); whitespace around items is ignored and items may overlap or repeat. An empty `ranges` means one part per page. A page that does not exist, a reversed range, an empty item or anything else is `invalid-input` with `offset` = UTF-8 byte offset of the item; more than 1,000 parts is `limit-exceeded`. Returns `[{firstPage, lastPage, bytes}]` in request order.
+
+`split-every(input: list<u8>, pages-per-part: u32) -> result<list<part>, toolkit-error>`
+Consecutive parts of `pages-per-part` pages (the last may be shorter); 0 is `invalid-input`.
+
+Each part is a new PDF with the input's version, catalog and document info, and only the objects its pages reach (content, fonts, images; inherited page-tree attributes such as `MediaBox` and `Resources` keep working). Bookmarks (`/Outlines`) and the tagged-PDF structure tree (`/StructTreeRoot`, `/MarkInfo`) describe the whole document and are not copied. References to pages outside the part (link destinations, form-field widgets) are left dangling, which PDF readers treat as null. All parts together may be at most 64 MiB (`limit-exceeded`). Splitting a signed PDF does not keep a valid signature.
+
+CLI: `toolkit pdf page-count FILE` prints the number. `toolkit pdf split FILE [--pages RANGES | --every N] [-d DIR] [--prefix NAME]` writes `NAME-FIRST.pdf` or `NAME-FIRST-LAST.pdf` into `DIR` (default `.`; `NAME` defaults to the input file name without extension, or `page` for stdin) and prints each path. It checks every destination before writing: an existing file is exit 3, two parts with the same name (a repeated range) is exit 4.
+
 ## CLI exit codes
 
 | Code | Meaning |
@@ -195,4 +211,4 @@ Results go to stdout; diagnostics and warnings (e.g. replacement counts) go to s
 
 ## Versioning
 
-text, inspect and image are at 0.2.0 (0.2.0 changed their error type: a breaking change, so they got a new version and deployment folder); markdown is at 0.2.0 (added `toc`); the other modules (including the new base64) are at 0.1.0. Each module's version must agree in four places: `catalog.js`, the WIT `package` line, the crate's Cargo version and `VERSION` in `hosts/cli/src/modules/<module>.rs`. `pnpm run build` refuses to build when they differ (`scripts/versions.mjs`), and `tests/host.test.mjs` checks the same. An exported interface change requires coordinated WIT, host and guest updates, a new semver version and release path. Do not mutate a published immutable release.
+text, inspect and image are at 0.2.0 (0.2.0 changed their error type: a breaking change, so they got a new version and deployment folder); markdown is at 0.2.0 (added `toc`); the other modules (including base64 and the new pdf) are at 0.1.0. Each module's version must agree in four places: `catalog.js`, the WIT `package` line, the crate's Cargo version and `VERSION` in `hosts/cli/src/modules/<module>.rs`. `pnpm run build` refuses to build when they differ (`scripts/versions.mjs`), and `tests/host.test.mjs` checks the same. An exported interface change requires coordinated WIT, host and guest updates, a new semver version and release path. Do not mutate a published immutable release.

@@ -40,6 +40,26 @@ function markdownInput() {
   const section = "## Section\n\nSome *emphasis*, a [link](https://example.com) and `code`. Grüße 👩‍💻\n\n- [x] done\n- [ ] todo\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```rust\nfn main() {}\n```\n\n";
   return section.repeat(Math.ceil(1024 * 1024 / Buffer.byteLength(section)));
 }
+// A 200-page PDF (one text line per page, shared font), built with a classic xref table.
+function pdfInput() {
+  const pages = 200, objects = [null, "<< /Type /Catalog /Pages 2 0 R >>", "",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"];
+  const kids = [];
+  for (let n = 1; n <= pages; n++) {
+    const content = "BT /F1 24 Tf 72 720 Td (Page " + n + " " + "lorem ipsum ".repeat(20) + ") Tj ET";
+    kids.push(objects.length + " 0 R");
+    objects.push("<< /Type /Page /Parent 2 0 R /Contents " + (objects.length + 1) + " 0 R >>",
+      "<< /Length " + content.length + " >>\nstream\n" + content + "\nendstream");
+  }
+  objects[2] = "<< /Type /Pages /Kids [" + kids.join(" ") + "] /Count " + pages + " /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> >>";
+  let pdf = "%PDF-1.4\n";
+  const offsets = [];
+  objects.forEach((body, id) => { if (id) { offsets[id] = pdf.length; pdf += id + " 0 obj\n" + body + "\nendobj\n"; } });
+  const xref = pdf.length;
+  pdf += "xref\n0 " + objects.length + "\n0000000000 65535 f \n" + offsets.slice(1).map(o => String(o).padStart(10, "0") + " 00000 n \n").join("")
+    + "trailer\n<< /Size " + objects.length + " /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF\n";
+  return new TextEncoder().encode(pdf);
+}
 const F = { caseInsensitive: false, multiLine: false, dotMatchesNewLine: false };
 const WORKLOADS = {
   text: { label: "analyze ≈1 MiB text, top 10", run: (api, input) => api.analyze(input, 10), input: textInput },
@@ -68,6 +88,7 @@ const WORKLOADS = {
     run: (api, input) => api.decode(input, { alphabet: "any", padding: "optional", ignoreWhitespace: true }),
     input: api => api.encode(bytesInput(), { alphabet: "standard", padding: true, lineLength: 76 }),
   },
+  pdf: { label: "split a 200-page PDF into one file per page", run: (api, input) => api.split(input, ""), input: pdfInput },
 };
 
 // --- child mode: one fresh process per module so "cold" really is cold -----
@@ -183,6 +204,8 @@ function cliTimings() {
     writeFileSync(binFile, bytesInput());
     writeFileSync(editedFile, editedText());
     writeFileSync(mdFile, markdownInput());
+    const pdfFile = join(dir, "input.pdf");
+    writeFileSync(pdfFile, pdfInput());
     const components = join(root, "dist/components");
     const cases = {
       text: ["text", "analyze", textFile, "--top", "10"],
@@ -194,6 +217,7 @@ function cliTimings() {
       regex: ["regex", "find", textFile, "-p", "(\\p{L}+) (\\p{L}+)"],
       markdown: ["markdown", "html", mdFile],
       base64: ["base64", "encode", binFile, "--wrap", "76"],
+      pdf: ["pdf", "page-count", pdfFile],
     };
     // Exit 1 is a negative result (texts differ), not a failure.
     const ok = { diff: [0, 1] };

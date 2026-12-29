@@ -251,3 +251,36 @@ test("base64: encode options, binary round trip through stdout, data URLs, stric
   assert.equal(cli(["base64", "encode", "-", "--wrap", "2"], "x").status, 4);
   assert.equal(cli(["base64", "decode", "-", "--alphabet", "base32"], "x").status, 2);
 });
+test("pdf: page count, split into a directory without overwriting, range errors", () => {
+  const sample = join(root, "examples", "sample.pdf");
+  assert.equal(run("pdf", "page-count", sample), "3\n");
+  const dir = mkdtempSync(join(tmpdir(), "toolkit-pdf-"));
+  try {
+    const r = cli(["pdf", "split", sample, "--pages", "1-2,3", "-d", dir]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(r.stdout.trim().split("\n"), [join(dir, "sample-1-2.pdf"), join(dir, "sample-3.pdf")]);
+    const first = readFileSync(join(dir, "sample-1-2.pdf"), "latin1");
+    assert.ok(first.startsWith("%PDF-") && first.includes("(Page 1)") && first.includes("(Page 2)") && !first.includes("(Page 3)"));
+    assert.equal(run("pdf", "page-count", join(dir, "sample-3.pdf")), "1\n");
+    // stdin, --every and --prefix.
+    const e = spawnSync(binary, ["--components", components, "pdf", "split", "-", "--every", "2", "-d", dir, "--prefix", "x"], { input: readFileSync(sample), encoding: "utf8" });
+    assert.equal(e.status, 0, e.stderr);
+    assert.deepEqual(e.stdout.trim().split("\n"), [join(dir, "x-1-2.pdf"), join(dir, "x-3.pdf")]);
+    // Nothing is written when any destination exists.
+    const again = cli(["pdf", "split", sample, "-d", dir, "--prefix", "all"]);
+    assert.ok(existsSync(join(dir, "all-3.pdf")));
+    assert.equal(again.status, 0, again.stderr);
+    const clash = cli(["pdf", "split", sample, "--pages", "3,1-2", "-d", dir]);
+    assert.equal(clash.status, 3);
+    assert.match(clash.stderr, /will not overwrite/);
+    assert.equal(cli(["pdf", "split", sample, "--pages", "1,1", "-d", dir, "--prefix", "dup"]).status, 4);
+    assert.ok(!existsSync(join(dir, "dup-1.pdf")));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  const bad = cli(["pdf", "split", sample, "--pages", "1,9"]);
+  assert.equal(bad.status, 4);
+  assert.equal(bad.stderr, "toolkit: invalid-input: Page 9 does not exist; the document has 3 pages (at 2)\n");
+  assert.equal(cli(["pdf", "page-count", "-"], "not a pdf").status, 4);
+  assert.equal(cli(["pdf", "split", sample, "--pages", "1", "--every", "2"]).status, 2);
+});

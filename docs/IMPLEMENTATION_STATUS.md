@@ -4,6 +4,17 @@ Running work log for the expansion roadmap in `expansion-plan.md`. Newest milest
 
 ---
 
+## pdf@0.1.0: `pdf-split` tool (2026-12-29)
+
+New module `crates/pdf` (`toolkit:pdf@0.1.0`), CLI `toolkit pdf page-count|split` and microapp `apps/pdf-split/` ("Split PDF" on the start page). First item of the PDF TODO list; `pdf-merge` (next item) should go into the same module as a new operation (version 0.2.0).
+
+- **Contract.** `page-count(bytes)`, `split(bytes, ranges)` and `split-every(bytes, pages-per-part)` → `list<{firstPage, lastPage, bytes}>`. Limits in `toolkit-common` (from the plan's PDF row): `PDF_MAX_INPUT` 16 MiB, `PDF_MAX_OBJECTS` 20,000 (checked after loading), `PDF_MAX_STREAM` 64 MiB per object/xref stream while loading (lopdf's `max_decompressed_size`), `PDF_MAX_PARTS` 1,000, `PDF_MAX_OUTPUT` 64 MiB across all parts. Catalog `maxBytes` 16 MiB.
+- **Dependency.** `lopdf = 0.48` with `default-features = false` (drops `rayon` and `chrono-clock`). Its non-optional `getrandom` 0.4 (used only to *write* encrypted files) does not compile for `wasm32-unknown-unknown` without a backend, so `scripts/build.mjs` adds `--cfg getrandom_backend="unsupported"` for pdf only (other components keep identical flags and bytes). The built component has no imports (the build checks this). Component 957 KB; Jco core 933 KiB. To lint the guest by hand: `RUSTFLAGS='--cfg getrandom_backend="unsupported"' cargo clippy --target wasm32-unknown-unknown -p toolkit-pdf -- -D warnings`.
+- **Decisions.** A part is not "clone the document, delete the other pages" (that copies every stream once per part: 16 MiB × 1,000 parts). Instead each part copies only what is reachable from the catalog and document info, with the other parts' page objects as barriers, then rebuilds the page tree (`Kids`/`Count`, empty intermediate nodes removed, cycles and depth > 64 handled), prunes and renumbers. Outlines and the structure tree are dropped (they describe the whole document); references to excluded pages dangle (null per ISO 32000-1 7.3.10). Encrypted input is refused even when it opens with an empty password, so nothing is silently written out decrypted.
+- **Verified.** `cargo fmt --check`; `cargo clippy --workspace --all-targets -- -D warnings`; clippy for `wasm32-unknown-unknown -p toolkit-pdf`; `cargo test -p toolkit-pdf` (7 tests: range syntax and offsets, flat and nested page trees with inherited resources, only kept content streams in each part, links not dragging other pages in, per-page and every-N, non-PDF/truncated/oversized, RC4-encrypted with and without a user password); `pnpm run build pdf`; `test:host` (9), `test:wasm` (12), `test:cli` (14), `test:browser` (13, Chromium and Firefox). Split outputs of `examples/sample.pdf` (new 3-page fixture) also open correctly in macOS PDFKit (page text and title intact). The same runs also cover base64, so its "not yet run" note below is resolved.
+- **Metrics.** Node workload: split a generated 200-page PDF into 200 files, ≈6 ms warm, 16 ms first run, 61 MiB peak RSS. CLI workload: `pdf page-count`.
+- **Not covered.** No MCP tool for pdf yet. No password support, no repair of broken files beyond lopdf's lenient loading, no bookmark rewriting for parts.
+
 ## base64@0.1.0: `file-base64` tool (2026-12-29)
 
 New module `crates/base64` (`toolkit:base64@0.1.0`) and microapp `apps/file-base64/` ("File ⇄ Base64" on the start page). The next TODO item (`text-base64`) can reuse the same module: text is UTF-8 bytes to `encode` / from `decode`.

@@ -7,6 +7,7 @@ pub mod hash;
 pub mod image;
 pub mod inspect;
 pub mod markdown;
+pub mod pdf;
 pub mod regex;
 pub mod text;
 

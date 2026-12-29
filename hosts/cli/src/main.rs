@@ -69,6 +69,11 @@ enum Command {
         #[command(subcommand)]
         command: modules::base64::Cmd,
     },
+    /// PDF page count and splitting into page ranges.
+    Pdf {
+        #[command(subcommand)]
+        command: modules::pdf::Cmd,
+    },
 }
 
 fn run(args: Args) -> anyhow::Result<host::Exit> {
@@ -86,6 +91,7 @@ fn run(args: Args) -> anyhow::Result<host::Exit> {
         Command::Regex { command } => modules::regex::run(&root, command),
         Command::Markdown { command } => modules::markdown::run(&root, command),
         Command::Base64 { command } => modules::base64::run(&root, command),
+        Command::Pdf { command } => modules::pdf::run(&root, command),
     }
 }
 

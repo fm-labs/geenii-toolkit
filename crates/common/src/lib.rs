@@ -26,6 +26,15 @@ pub const MARKDOWN_MAX_ITEMS: usize = 2_000;
 /// Base64 input (bytes to encode, or text to decode) and produced output.
 pub const BASE64_MAX_INPUT: usize = 48 * 1024 * 1024;
 pub const BASE64_MAX_OUTPUT: usize = 64 * 1024 * 1024;
+pub const PDF_MAX_INPUT: usize = 16 * 1024 * 1024;
+/// All parts produced by one split, together.
+pub const PDF_MAX_OUTPUT: usize = 64 * 1024 * 1024;
+/// Objects in a loaded document (checked after loading; the input cap bounds loading).
+pub const PDF_MAX_OBJECTS: usize = 20_000;
+/// Decompressed size of any one object or cross-reference stream while loading.
+pub const PDF_MAX_STREAM: usize = 64 * 1024 * 1024;
+/// Output documents produced by one split.
+pub const PDF_MAX_PARTS: usize = 1_000;
 /// Old + new text together.
 pub const DIFF_MAX_BYTES: usize = 4 * 1024 * 1024;
 /// Tokens (lines or words) per side.
