@@ -8,6 +8,7 @@ const LOADERS = {
   text: () => import("@fm-labs/geenii-toolkit-text"),
   markdown: () => import("@fm-labs/geenii-toolkit-markdown"),
   hash: () => import("@fm-labs/geenii-toolkit-hash"),
+  base64: () => import("@fm-labs/geenii-toolkit-base64"),
 } satisfies Record<ModuleId, () => Promise<{ api: Record<string, (...args: unknown[]) => unknown> }>>;
 
 export interface Job { id: number; op: string; args: unknown[] }

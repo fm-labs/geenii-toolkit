@@ -31,6 +31,7 @@ before(() => {
   mkdirSync(join(files, "sub"), { recursive: true });
   mkdirSync(outside);
   writeFileSync(join(files, "abc.txt"), "abc");
+  writeFileSync(join(files, "blob.xyz"), Buffer.from([0, 255]));
   writeFileSync(join(files, "sub/hello.txt"), "hello\n");
   writeFileSync(join(outside, "secret.txt"), "secret");
   writeFileSync(join(work, "files-sibling.txt"), "sibling"); // sibling-prefix bait: ".../files-sibling.txt"
@@ -87,7 +88,10 @@ test("legacy-era client: tools, lazy loading, real results, errors, recovery", a
   try {
     assert.equal(client.getServerVersion().name, "geenii-toolkit");
     const { tools } = await client.listTools();
-    assert.deepEqual(tools.map(t => t.name).sort(), ["file_hash", "markdown_toc", "text_analyze"]);
+    assert.deepEqual(tools.map(t => t.name).sort(), [
+      "base64_decode", "base64_encode", "data_url_decode", "data_url_encode",
+      "file_base64_encode", "file_data_url", "file_hash", "markdown_toc", "text_analyze",
+    ]);
     for (const t of tools) {
       assert.equal(t.annotations.readOnlyHint, true);
       assert.equal(t.inputSchema.type, "object");
@@ -105,7 +109,7 @@ test("legacy-era client: tools, lazy loading, real results, errors, recovery", a
     assert.equal(r.structuredContent.words, 4);
     assert.deepEqual(r.structuredContent.topWords[0], { word: "café", count: 2 });
     assert.equal(workerStarts(stderr(), "text"), 1);
-    assert.equal(workerStarts(stderr(), "markdown") + workerStarts(stderr(), "hash"), 0, "only the called module loaded");
+    assert.equal(workerStarts(stderr(), "markdown") + workerStarts(stderr(), "hash") + workerStarts(stderr(), "base64"), 0, "only the called module loaded");
 
     // markdown_toc: tree, anchors and null parents.
     const toc = await call(client, "markdown_toc", { markdown: "# Guide\n\n## Install\n\n## Install\n\n```\n# no\n```\n", maxLevel: 3 });
@@ -167,7 +171,7 @@ test("2026-07-28 client (version negotiation) sees the same tools and results", 
   try {
     assert.equal(client.getNegotiatedProtocolVersion(), "2026-07-28");
     const { tools } = await client.listTools();
-    assert.deepEqual(tools.map(t => t.name).sort(), ["markdown_toc", "text_analyze"], "no file tool without --root");
+    assert.deepEqual(tools.map(t => t.name).sort(), ["base64_decode", "base64_encode", "data_url_decode", "data_url_encode", "markdown_toc", "text_analyze"], "no file tool without --root");
     const r = await call(client, "text_analyze", { text: "one two two" });
     assert.equal(r.structuredContent.uniqueWords, 2);
   } finally {
@@ -184,6 +188,70 @@ test("--modules limits the tools; --timeout-ms stops a long call and the server 
     const ok = await call(client, "file_hash", { path: "abc.txt" });
     assert.ok(!ok.isError, JSON.stringify(ok));
     assert.equal(workerStarts(stderr(), "hash"), 2);
+  } finally {
+    await client.close();
+  }
+});
+
+test("base64 tools: encode/decode text and hex, data URLs, files, errors", async () => {
+  const { client, stderr } = await connect(["--modules", "base64", "--root", files]);
+  try {
+    const { tools } = await client.listTools();
+    assert.deepEqual(tools.map(t => t.name).sort(), ["base64_decode", "base64_encode", "data_url_decode", "data_url_encode", "file_base64_encode", "file_data_url"]);
+    assert.equal(workerStarts(stderr(), "base64"), 0, "tools/list loads no WebAssembly");
+    const ok = r => (assert.ok(!r.isError, JSON.stringify(r)), r);
+
+    // Encoding matches Node's Buffer for both alphabets, with and without padding.
+    const text = "Grüße 👋 ?>?";
+    const e = ok(await call(client, "base64_encode", { input: text }));
+    assert.deepEqual(e.structuredContent, { base64: Buffer.from(text).toString("base64"), inputBytes: Buffer.byteLength(text) });
+    assert.equal(e.content[0].text, Buffer.from(text).toString("base64"));
+    const u = ok(await call(client, "base64_encode", { input: text, alphabet: "url-safe", padding: false }));
+    assert.equal(u.structuredContent.base64, Buffer.from(text).toString("base64url"));
+    const bin = Buffer.from(Array.from({ length: 256 }, (_, i) => i));
+    const hx = ok(await call(client, "base64_encode", { input: bin.toString("hex").replace(/(..)/g, "$1 "), inputEncoding: "hex", lineLength: 76 }));
+    assert.equal(hx.structuredContent.base64, bin.toString("base64").match(/.{1,76}/g).join("\n"));
+    assert.equal(workerStarts(stderr(), "base64"), 1);
+
+    // Decoding: printable UTF-8 comes back as text, binary as hex; metadata passes through.
+    const d = ok(await call(client, "base64_decode", { base64: u.structuredContent.base64 }));
+    assert.deepEqual(d.structuredContent, { size: Buffer.byteLength(text), encoding: "utf-8", data: text, alphabet: "url-safe", padded: false, whitespace: 0 });
+    const db = ok(await call(client, "base64_decode", { base64: hx.structuredContent.base64 }));
+    assert.deepEqual([db.structuredContent.encoding, db.structuredContent.data, db.structuredContent.whitespace], ["hex", bin.toString("hex"), 4]);
+    assert.equal(ok(await call(client, "base64_decode", { base64: "AAEC", output: "hex" })).structuredContent.data, "000102");
+    assert.equal(ok(await call(client, "base64_decode", { base64: "aGk=", output: "hex" })).structuredContent.data, "6869");
+
+    // Guest errors keep their code and byte offset; host checks come first.
+    assert.match(errorText(await call(client, "base64_decode", { base64: "Zm9v!" })), /^malformed-data: .*\(at byte 4\)$/);
+    assert.match(errorText(await call(client, "base64_decode", { base64: "Zm8", padding: "required" })), /^malformed-data: /);
+    assert.match(errorText(await call(client, "base64_decode", { base64: "Zm9v\n", ignoreWhitespace: false })), /^malformed-data: .*\(at byte 4\)$/);
+    assert.match(errorText(await call(client, "base64_decode", { base64: "/w==", output: "utf-8" })), /^invalid-input: .*not valid UTF-8/);
+    assert.match(errorText(await call(client, "base64_encode", { input: "abc", inputEncoding: "hex" })), /^invalid-input: input has an odd number/);
+    assert.match(errorText(await call(client, "base64_encode", { input: "zz", inputEncoding: "hex" })), /^invalid-input: input is not hexadecimal/);
+    assert.match(errorText(await call(client, "base64_encode", { input: "x".repeat(4 * 1024 * 1024 + 1) })), /^limit-exceeded: /);
+    assert.match(errorText(await call(client, "base64_encode", { input: "x", lineLength: 3 })), /^Input validation error: /);
+
+    // data: URLs, both directions.
+    const du = ok(await call(client, "data_url_encode", { input: "hi there" }));
+    assert.deepEqual(du.structuredContent, { dataUrl: "data:text/plain;charset=utf-8;base64,aGkgdGhlcmU=", mediaType: "text/plain;charset=utf-8", inputBytes: 8 });
+    assert.equal(ok(await call(client, "data_url_encode", { input: "89504e47", inputEncoding: "hex" })).structuredContent.dataUrl, "data:application/octet-stream;base64,iVBORw==");
+    assert.match(errorText(await call(client, "data_url_encode", { input: "x", mediaType: "not a type" })), /^invalid-input: /);
+    const pd = ok(await call(client, "data_url_decode", { dataUrl: du.structuredContent.dataUrl }));
+    assert.deepEqual(pd.structuredContent, { size: 8, encoding: "utf-8", data: "hi there", mediaType: "text/plain;charset=utf-8", base64: true });
+    const pct = ok(await call(client, "data_url_decode", { dataUrl: "data:,a%20b%00" }));
+    assert.deepEqual(pct.structuredContent, { size: 4, encoding: "hex", data: "61206200", mediaType: "text/plain;charset=US-ASCII", base64: false });
+    assert.match(errorText(await call(client, "data_url_decode", { dataUrl: "http://example.com" })), /^[a-z-]+: /);
+
+    // Files: under --root only, size-limited, media type from the extension.
+    const f = ok(await call(client, "file_base64_encode", { path: "sub/hello.txt" }));
+    assert.deepEqual(f.structuredContent, { path: "sub/hello.txt", bytes: 6, base64: "aGVsbG8K" });
+    const fu = ok(await call(client, "file_data_url", { path: "abc.txt" }));
+    assert.deepEqual(fu.structuredContent, { path: "abc.txt", bytes: 3, mediaType: "text/plain;charset=utf-8", dataUrl: "data:text/plain;charset=utf-8;base64,YWJj" });
+    assert.equal(ok(await call(client, "file_data_url", { path: "abc.txt", mediaType: "application/x-abc" })).structuredContent.dataUrl, "data:application/x-abc;base64,YWJj");
+    assert.equal(ok(await call(client, "file_data_url", { path: "blob.xyz" })).structuredContent.dataUrl, "data:application/octet-stream;base64,AP8=");
+    for (const path of ["../outside/secret.txt", "escape.txt"]) assert.match(errorText(await call(client, "file_base64_encode", { path })), /^permission-denied: /, path);
+    assert.match(errorText(await call(client, "file_data_url", { path: "large.bin" })), /^limit-exceeded: /);
+    assert.equal(workerStarts(stderr(), "base64"), 1, "one worker served every call");
   } finally {
     await client.close();
   }

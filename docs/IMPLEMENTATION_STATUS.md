@@ -35,7 +35,7 @@ New module `crates/base64` (`toolkit:base64@0.1.0`) and microapp `apps/file-base
 - **Microapp.** One page, two directions (radio): file → Base64 / Base64url / data URL with MIME or PEM line breaks; pasted text or a text file → file download (extension from the data URL's media type, else `.txt` for UTF-8 or `.bin`), with a UTF-8 preview and the first 64 bytes in hex. `filePicker` gained a `type` getter (the browser-reported MIME type).
 - **Tests added.** Rust unit tests (RFC 4648 vectors, all 256 byte values × alphabets × padding, wrapping, offsets for every malformed case, option enforcement, data URLs, limits); `tests/components.test.mjs` (Node `Buffer` parity for base64/base64url, structured errors, PNG data-URL round trip); `tests/cli.test.mjs` (binary stdout round trip, data URLs, exit codes 2 and 4); `tests/browser.test.mjs` (launcher list, encode, data URL, decode download, UTF-8 error offsets); metrics workload.
 - **Not yet run.** The session that wrote this could not execute `cargo` or `node`, so nothing above has been compiled or run yet. To verify: `cargo fmt --check`, `cargo clippy --workspace -- -D warnings` (also with `--target wasm32-unknown-unknown -p toolkit-base64`), `cargo test -p toolkit-base64`, `pnpm run build base64`, `cargo build --release -p toolkit-cli`, then `pnpm run check:js`, `test:host`, `test:wasm`, `test:cli` and `test:browser`. A second session (also without permission to run `cargo`/`node` scripts) reviewed the code by hand against the test expectations and fixed one wrong browser-test case (`"ééZm9v!"` cannot report `'!'`: the first `é` is the error); it is still uncompiled and untested.
-- **Not covered.** No MCP tool for base64 yet (`hosts/mcp` keeps its three-module allowlist).
+- **Not covered.** ~~No MCP tool for base64 yet~~: done on 2026-12-29, see below.
 
 ## MCP proof of concept (2026-12-29)
 
@@ -310,3 +310,10 @@ M1, split as recommended in the M0/M1 evaluation:
 
 - **M1a:** catalog with per-operation schemas and release status; SDK validation of all arguments; structured errors passed through the worker; CLI split into per-module files with a documented exit-code policy; then `hash` end to end with its own microapp.
 - **M1b:** `diff`, `encoding`, regex (decide first between a separate `regex` module and `text@0.2.0`, after measuring its size), then `markdown` (decide the preview rendering and any CSP change first).
+
+## MCP tools for base64 (2026-12-29)
+
+`hosts/mcp` now allowlists `base64@0.1.0` (`@fm-labs/geenii-toolkit-base64`, staged by `scripts/stage-mcp.mjs` like the others) and offers six tools from `hosts/mcp/src/tools/base64.ts`: `base64_encode`, `base64_decode`, `data_url_encode`, `data_url_decode`, and, with `--root`, `file_base64_encode` and `file_data_url`. See `docs/MCP.md` for arguments and results.
+
+- **Decisions.** Inline inputs can be UTF-8 text or hex; decoded bytes come back as text when printable UTF-8, otherwise hex (`output` overrides). Host limits are 4 MiB inline and 3 MiB per file (well under the module's 48 MiB) because results land in a model's context. `file_data_url` guesses the media type from a small extension table.
+- **Verified.** `pnpm run build base64`, `pnpm run test:mcp` (7 e2e tests, including a new base64 test against the installed tarballs), `pnpm run check:js`.

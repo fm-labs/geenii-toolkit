@@ -7,6 +7,7 @@ import { VERSION } from "./config.js";
 import { ToolError, errorResult } from "./errors.js";
 import type { Roots } from "./filesystem.js";
 import type { ModuleRuntime } from "./runtime.js";
+import { registerBase64Tools } from "./tools/base64.js";
 
 const MiB = 1024 * 1024;
 const TEXT_MAX_BYTES = 4 * MiB; // text and markdown guest limit
@@ -117,6 +118,8 @@ export function createServer(config: Config, runtime: ModuleRuntime, roots: Root
       } catch (e) { return errorResult(e); }
     });
   }
+
+  if (enabled.has("base64")) registerBase64Tools(server, runtime, roots);
 
   return server;
 }
